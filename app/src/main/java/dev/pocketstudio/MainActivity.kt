@@ -467,8 +467,6 @@ fun main() {
                             listOf(
                                 "pwd",
                                 "ls -la",
-                                "git status --short --branch",
-                                "git diff --stat",
                                 "npm install",
                                 "npm run dev"
                             ).forEach { command ->
@@ -478,8 +476,31 @@ fun main() {
                                 )
                             }
                         }
+                        Text("Git inspector · read-only", style = MaterialTheme.typography.labelMedium)
                         Text(
-                            "Quick commands only fill the editor. They do not execute until you review and confirm.",
+                            "Inspect repository state without changing files, branches, or remote history.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "git status --short --branch",
+                                "git branch --show-current",
+                                "git log -5 --oneline",
+                                "git diff --stat",
+                                "git diff --"
+                            ).forEach { command ->
+                                AssistChip(
+                                    onClick = { terminalCommand = command },
+                                    label = { Text(command, maxLines = 1) }
+                                )
+                            }
+                        }
+                        Text(
+                            "Presets only fill the command editor. Review and confirm every command before it is sent to Termux.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
