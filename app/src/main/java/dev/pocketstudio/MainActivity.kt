@@ -459,6 +459,30 @@ fun main() {
                             maxLines = 5,
                             textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                         )
+                        Text("Quick commands", style = MaterialTheme.typography.labelMedium)
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "pwd",
+                                "ls -la",
+                                "git status --short --branch",
+                                "git diff --stat",
+                                "npm install",
+                                "npm run dev"
+                            ).forEach { command ->
+                                AssistChip(
+                                    onClick = { terminalCommand = command },
+                                    label = { Text(command, maxLines = 1) }
+                                )
+                            }
+                        }
+                        Text(
+                            "Quick commands only fill the editor. They do not execute until you review and confirm.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
