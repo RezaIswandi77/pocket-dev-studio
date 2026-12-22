@@ -91,8 +91,21 @@ fun main() {
     var showSearch by remember { mutableStateOf(false) }
     var showProjectFiles by remember { mutableStateOf(false) }
     var projectRoot by remember { mutableStateOf<DocumentFile?>(null) }
+    var currentFolder by remember { mutableStateOf<DocumentFile?>(null) }
+    val folderStack = remember { mutableStateListOf<DocumentFile>() }
     val projectFiles = remember { mutableStateListOf<DocumentFile>() }
     var pendingSaveId by remember { mutableStateOf<String?>(null) }
+
+    fun refreshProjectFolder(folder: DocumentFile) {
+        currentFolder = folder
+        projectFiles.clear()
+        projectFiles.addAll(
+            folder.listFiles().sortedWith(
+                compareBy<DocumentFile> { !it.isDirectory }
+                    .thenBy { it.name?.lowercase().orEmpty() }
+            )
+        )
+    }
 
     fun updateDocument(id: String, transform: (EditorDocument) -> EditorDocument) {
         val index = documents.indexOfFirst { it.id == id }
@@ -152,8 +165,10 @@ fun main() {
                         android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
                 projectRoot = DocumentFile.fromTreeUri(context, uri)
-                projectFiles.clear()
-                projectFiles.addAll(projectRoot?.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: emptyList())
+                val root = projectRoot ?: error("Cannot access selected folder")
+                folderStack.clear()
+                folderStack.add(root)
+                refreshProjectFolder(root)
                 showProjectFiles = true
                 status = "Project folder opened"
             }.onFailure { status = "Folder open failed: ${it.message}" }
@@ -410,24 +425,52 @@ fun main() {
         if (showProjectFiles) {
             AlertDialog(
                 onDismissRequest = { showProjectFiles = false },
-                title = { Text(projectRoot?.name ?: "Project files") },
+                title = { Text(currentFolder?.name ?: projectRoot?.name ?: "Project files") },
                 text = {
                     Column(
                         Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                currentFolder?.name ?: "Project root",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                            TextButton(
+                                enabled = folderStack.size > 1,
+                                onClick = {
+                                    if (folderStack.size > 1) {
+                                        folderStack.removeAt(folderStack.lastIndex)
+                                        refreshProjectFolder(folderStack.last())
+                                    }
+                                }
+                            ) { Text("Up") }
+                        }
                         if (projectFiles.isEmpty()) {
-                            Text("No files found in this folder.")
+                            Text("This folder is empty.")
                         }
                         projectFiles.forEach { file ->
                             TextButton(
                                 onClick = {
-                                    file.uri.let { loadUri(it) }
-                                    showProjectFiles = false
+                                    if (file.isDirectory) {
+                                        folderStack.add(file)
+                                        refreshProjectFolder(file)
+                                    } else {
+                                        loadUri(file.uri)
+                                        showProjectFiles = false
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(file.name ?: "Unnamed file", modifier = Modifier.fillMaxWidth())
+                                Text(
+                                    (if (file.isDirectory) "📁  " else "📄  ") + (file.name ?: "Unnamed item"),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
