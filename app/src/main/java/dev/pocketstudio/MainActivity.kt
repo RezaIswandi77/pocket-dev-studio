@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
 
 private data class EditorDocument(
     val id: String,
@@ -59,18 +62,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PocketStudioApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val restored = remember { restoreDocuments(context) }
     val documents = remember {
-        mutableStateListOf(
-            EditorDocument(
-                id = "welcome",
-                name = "welcome.kt",
-                value = TextFieldValue(
-                    "// Pocket Dev Studio v0.2\n// Lightweight offline editor\n\nfun main() {\n    println(\"Hello, Pocket!\")\n}\n"
-                )
-            )
-        )
+        mutableStateListOf<EditorDocument>().apply {
+            addAll(restored.first.ifEmpty {
+                listOf(EditorDocument(
+                    id = "welcome",
+                    name = "welcome.kt",
+                    value = TextFieldValue("// Pocket Dev Studio v0.3\\n// Local draft recovery enabled\\n\\nfun main() {\\n    println(\\"Hello, Pocket!\\")\\n}\\n")
+                ))
+            })
+        }
     }
-    var selectedId by remember { mutableStateOf("welcome") }
+    var selectedId by remember { mutableStateOf(restored.second.ifBlank { documents.first().id }) }
+    var pendingCloseId by remember { mutableStateOf<String?>(null) }
     val active = documents.firstOrNull { it.id == selectedId }
     var status by remember { mutableStateOf("Offline workspace ready") }
     var activeTab by remember { mutableStateOf("Editor") }
@@ -85,6 +90,17 @@ private fun PocketStudioApp() {
     fun updateDocument(id: String, transform: (EditorDocument) -> EditorDocument) {
         val index = documents.indexOfFirst { it.id == id }
         if (index >= 0) documents[index] = transform(documents[index])
+    }
+
+    // Persist editor drafts locally. This is a recovery copy, not an automatic
+    // overwrite of the user's original files.
+    LaunchedEffect(documents.map { listOf(it.id, it.name, it.value.text, it.uri?.toString(), it.dirty) }) {
+        delay(450)
+        runCatching { persistDocuments(context, documents.toList(), selectedId) }
+            .onFailure { status = "Draft backup failed: ${it.message}" }
+    }
+    LaunchedEffect(selectedId) {
+        runCatching { context.getSharedPreferences("pocket_studio", 0).edit().putString("selected_id", selectedId).apply() }
     }
 
     fun addOrSelectDocument(name: String, text: String, uri: Uri?) {
@@ -248,11 +264,14 @@ private fun PocketStudioApp() {
                                 trailingIcon = {
                                     IconButton(
                                         onClick = {
-                                            if (documents.size > 1) {
+                                            if (doc.dirty) {
+                                                pendingCloseId = doc.id
+                                            } else if (documents.size > 1) {
                                                 documents.remove(doc)
                                                 if (selectedId == doc.id) selectedId = documents.first().id
                                             } else {
-                                                doc.value.text
+                                                documents[0] = EditorDocument("welcome", "welcome.kt", TextFieldValue(""))
+                                                selectedId = "welcome"
                                             }
                                         },
                                         modifier = Modifier.size(22.dp)
@@ -356,6 +375,31 @@ private fun PocketStudioApp() {
             }
         }
 
+        if (pendingCloseId != null) {
+            val closing = documents.firstOrNull { it.id == pendingCloseId }
+            AlertDialog(
+                onDismissRequest = { pendingCloseId = null },
+                title = { Text("Discard unsaved changes?") },
+                text = { Text("The local recovery draft is preserved, but closing this tab removes it from the current editor session.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val id = pendingCloseId
+                        if (id != null) {
+                            documents.removeAll { it.id == id }
+                            if (documents.isEmpty()) {
+                                documents.add(EditorDocument("welcome", "welcome.kt", TextFieldValue("")))
+                            }
+                            if (selectedId == id) selectedId = documents.first().id
+                        }
+                        pendingCloseId = null
+                    }) { Text("Close tab") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingCloseId = null }) { Text("Cancel") }
+                }
+            )
+        }
+
         if (showProjectFiles) {
             AlertDialog(
                 onDismissRequest = { showProjectFiles = false },
@@ -423,4 +467,50 @@ private fun FeaturePlaceholder(title: String, message: String) {
             style = MaterialTheme.typography.bodySmall
         )
     }
+}
+
+
+private fun persistDocuments(
+    context: android.content.Context,
+    documents: List<EditorDocument>,
+    selectedId: String
+) {
+    val array = JSONArray()
+    documents.forEach { doc ->
+        array.put(JSONObject().apply {
+            put("id", doc.id)
+            put("name", doc.name)
+            put("text", doc.value.text)
+            put("uri", doc.uri?.toString() ?: JSONObject.NULL)
+            put("dirty", doc.dirty)
+        })
+    }
+    context.getSharedPreferences("pocket_studio", 0).edit()
+        .putString("draft_documents", array.toString())
+        .putString("selected_id", selectedId)
+        .apply()
+}
+
+private fun restoreDocuments(context: android.content.Context): Pair<List<EditorDocument>, String> {
+    val prefs = context.getSharedPreferences("pocket_studio", 0)
+    val raw = prefs.getString("draft_documents", null) ?: return emptyList<EditorDocument>() to ""
+    return runCatching {
+        val array = JSONArray(raw)
+        val restored = buildList {
+            for (index in 0 until array.length()) {
+                val item = array.getJSONObject(index)
+                val uriText = item.optString("uri").takeUnless { it.isBlank() || it == "null" }
+                add(
+                    EditorDocument(
+                        id = item.getString("id"),
+                        name = item.optString("name", "recovered.txt"),
+                        value = TextFieldValue(item.optString("text", "")),
+                        uri = uriText?.let(Uri::parse),
+                        dirty = item.optBoolean("dirty", true)
+                    )
+                )
+            }
+        }
+        restored to prefs.getString("selected_id", "").orEmpty()
+    }.getOrElse { emptyList<EditorDocument>() to "" }
 }
