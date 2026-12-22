@@ -102,6 +102,7 @@ fun main() {
     var terminalCommand by remember { mutableStateOf("pwd") }
     var gitStagePaths by remember { mutableStateOf("") }
     var gitCommitMessage by remember { mutableStateOf("") }
+    var gitBranchName by remember { mutableStateOf("") }
     var terminalWorkdir by remember {
         mutableStateOf(
             context.getSharedPreferences("pocket_studio", 0)
@@ -497,7 +498,11 @@ fun main() {
                                 "git diff --cached --stat",
                                 "git diff --cached",
                                 "git remote -v",
-                                "git branch -vv"
+                                "git branch -vv",
+                                "git branch --list",
+                                "git status --porcelain=v1",
+                                "git diff --name-only --diff-filter=U",
+                                "git fetch --all --prune"
                             ).forEach { command ->
                                 AssistChip(
                                     onClick = { terminalCommand = command },
@@ -528,7 +533,48 @@ fun main() {
                             label = { Text("Commit message") },
                             singleLine = true
                         )
+                        OutlinedTextField(
+                            value = gitBranchName,
+                            onValueChange = { gitBranchName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Target branch name") },
+                            singleLine = true,
+                            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        )
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    terminalCommand = "git fetch --all --prune"
+                                    status = "Fetch updates remote-tracking refs; it does not merge into the current branch"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Prepare fetch all remotes") }
+                            OutlinedButton(
+                                onClick = {
+                                    val branch = gitBranchName.trim()
+                                    if (branch.isBlank()) {
+                                        status = "Enter a branch name first"
+                                    } else {
+                                        terminalCommand = "git switch -- " + shellQuote(branch)
+                                        status = "Inspect git status first. Switching may be blocked by local changes."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Prepare switch branch") }
+                            OutlinedButton(
+                                onClick = {
+                                    terminalCommand = "git pull --ff-only"
+                                    status = "Pull may update files. Confirm only after reviewing branch, remote, and local changes."
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Prepare pull (fast-forward only)") }
+                            OutlinedButton(
+                                onClick = {
+                                    terminalCommand = "git diff --name-only --diff-filter=U"
+                                    status = "This lists paths with unresolved merge conflicts"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Check unresolved conflicts") }
                             OutlinedButton(
                                 onClick = {
                                     val paths = gitStagePaths.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -573,7 +619,7 @@ fun main() {
                             ) { Text("Prepare push") }
                         }
                         Text(
-                            "These buttons only prepare a command. Nothing is staged, committed, or pushed until you review the command and confirm it in the Run dialog. Check git status and git diff before committing.",
+                            "Buttons only prepare commands. Review and confirm each command in the Run dialog. Fetch updates remote refs; switch can be blocked by uncommitted changes; pull --ff-only updates the working tree only when Git can fast-forward without creating a merge commit.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
