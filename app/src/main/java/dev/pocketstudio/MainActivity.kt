@@ -529,7 +529,7 @@ fun main() {
                         val name = projectName.trim()
                         if (folder == null || !folder.canWrite()) {
                             status = "Folder is not writable"
-                        } else if (name.isBlank() || name == "." || name == ".." || name.contains("/") || name.contains("\\\\")) {
+                        } else if (name.isBlank() || name == "." || name == ".." || name.contains("/") || name.contains("\\")) {
                             status = "Enter a valid name without path separators"
                         } else {
                             runCatching {
@@ -561,11 +561,17 @@ fun main() {
                                         val target = projectTarget ?: error("Item no longer exists")
                                         val oldUri = target.uri.toString()
                                         if (!target.renameTo(name)) error("Storage provider could not rename this item")
-                                        val newName = target.name ?: name
-                                        documents.filter { it.uri?.toString() == oldUri }.forEach { doc ->
-                                            updateDocument(doc.id) { it.copy(name = newName) }
-                                        }
                                         refreshProjectFolder(folder)
+                                        val renamed = folder.findFile(name) ?: target
+                                        val newName = renamed.name ?: name
+                                        val opened = documents.firstOrNull { it.uri?.toString() == oldUri }
+                                        if (opened != null) {
+                                            val newId = renamed.uri.toString()
+                                            updateDocument(opened.id) {
+                                                it.copy(id = newId, name = newName, uri = renamed.uri)
+                                            }
+                                            if (selectedId == opened.id) selectedId = newId
+                                        }
                                         status = "Renamed to: $newName"
                                     }
                                 }
