@@ -69,7 +69,14 @@ private fun PocketStudioApp() {
                 listOf(EditorDocument(
                     id = "welcome",
                     name = "welcome.kt",
-                    value = TextFieldValue("// Pocket Dev Studio v0.3\\n// Local draft recovery enabled\\n\\nfun main() {\\n    println(\\"Hello, Pocket!\\")\\n}\\n")
+                    value = TextFieldValue("""
+// Pocket Dev Studio v0.3
+// Local draft recovery enabled
+
+fun main() {
+    println("Hello, Pocket!")
+}
+""".trimIndent())
                 ))
             })
         }
