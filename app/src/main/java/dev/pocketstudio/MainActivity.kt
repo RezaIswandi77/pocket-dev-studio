@@ -41,6 +41,9 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,6 +54,8 @@ private data class EditorDocument(
     val uri: Uri? = null,
     val dirty: Boolean = false
 )
+
+private data class ProjectIndex(val files: List<String>, val extensionCounts: Map<String, Int>, val indicators: List<String>, val truncated: Boolean)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,6 +120,9 @@ fun main() {
     var terminalStderr by remember { mutableStateOf("") }
     var terminalExitCode by remember { mutableStateOf<Int?>(null) }
     var terminalInternalError by remember { mutableStateOf("") }
+    var projectIndex by remember { mutableStateOf<ProjectIndex?>(null) }
+    var isIndexingProject by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
         currentFolder = folder
@@ -712,10 +720,57 @@ fun main() {
                         )
                     }
                 } else {
-                    FeaturePlaceholder(
-                        "Local AI",
-                        "Local model runtime is not included yet. We will benchmark a small quantized model against your phone's 4 GB RAM before enabling inference."
-                    )
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Project Intelligence", style = MaterialTheme.typography.titleLarge)
+                        Text("Build a lightweight project index locally. It records file paths and language/configuration hints; it does not upload or modify source files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(projectRoot?.name?.let { "Project: " + it } ?: "Open a project folder first using the folder icon.")
+                        Button(
+                            onClick = {
+                                val root = projectRoot
+                                if (root == null) {
+                                    status = "Open a project folder before indexing"
+                                } else {
+                                    isIndexingProject = true
+                                    projectIndex = null
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) { runCatching { buildProjectIndex(root) } }
+                                        result.onSuccess {
+                                            projectIndex = it
+                                            status = "Indexed " + it.files.size + " project files"
+                                        }.onFailure {
+                                            status = "Project indexing failed: " + it.message
+                                        }
+                                        isIndexingProject = false
+                                    }
+                                }
+                            },
+                            enabled = projectRoot != null && !isIndexingProject,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (isIndexingProject) "Indexing project…" else "Scan project") }
+                        projectIndex?.let { index ->
+                            HorizontalDivider()
+                            Text("Index summary", style = MaterialTheme.typography.titleMedium)
+                            Text(index.files.size.toString() + " files indexed" + if (index.truncated) " · scan limit reached" else "")
+                            Text("Languages and file types", style = MaterialTheme.typography.titleSmall)
+                            index.extensionCounts.entries.sortedByDescending { it.value }.take(10).forEach { item ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(item.key, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                                    Text(item.value.toString(), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            Text("Detected project hints", style = MaterialTheme.typography.titleSmall)
+                            index.indicators.forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
+                            Text("Indexed paths", style = MaterialTheme.typography.titleSmall)
+                            index.files.take(60).forEach { path -> Text(path, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1) }
+                            if (index.files.size > 60) Text("Showing first 60 paths.", style = MaterialTheme.typography.labelSmall)
+                        }
+                        HorizontalDivider()
+                        Text("Local AI runtime", style = MaterialTheme.typography.titleMedium)
+                        Text("Model inference is not implemented yet. This local index is the first context layer; a later agent can use it to select relevant files before asking a cloud or optional local model for help.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1027,6 +1082,56 @@ fun main() {
             )
         }
     }
+}
+
+private fun buildProjectIndex(root: DocumentFile): ProjectIndex {
+    val indexed = mutableListOf<String>()
+    val extensionCounts = linkedMapOf<String, Int>()
+    val foundNames = linkedSetOf<String>()
+    val ignoredDirectories = setOf("node_modules", ".git", "build", ".gradle", ".idea", ".next", "dist", "vendor")
+    var truncated = false
+
+    fun visit(directory: DocumentFile, prefix: String, depth: Int) {
+        if (depth > 10 || indexed.size >= 600) {
+            truncated = true
+            return
+        }
+        val children = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
+            .sortedWith(compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() })
+        for (child in children) {
+            if (indexed.size >= 600) {
+                truncated = true
+                break
+            }
+            val name = child.name ?: continue
+            if (child.isDirectory) {
+                if (name !in ignoredDirectories && !name.startsWith(".")) {
+                    visit(child, if (prefix.isEmpty()) name else prefix + "/" + name, depth + 1)
+                }
+            } else {
+                val path = if (prefix.isEmpty()) name else prefix + "/" + name
+                indexed.add(path)
+                val extension = name.substringAfterLast('.', "").lowercase().ifBlank { "[no extension]" }
+                extensionCounts[extension] = (extensionCounts[extension] ?: 0) + 1
+                foundNames.add(name.lowercase())
+            }
+        }
+    }
+    visit(root, "", 0)
+    val indicators = mutableListOf<String>()
+    if ("package.json" in foundNames) indicators.add("Node.js / JavaScript project (package.json found)")
+    if ("tsconfig.json" in foundNames) indicators.add("TypeScript configuration found")
+    if ("vite.config.js" in foundNames || "vite.config.ts" in foundNames) indicators.add("Vite configuration found")
+    if ("next.config.js" in foundNames || "next.config.ts" in foundNames || "next.config.mjs" in foundNames) indicators.add("Next.js configuration found")
+    if ("build.gradle" in foundNames || "build.gradle.kts" in foundNames || "settings.gradle" in foundNames || "settings.gradle.kts" in foundNames) indicators.add("Gradle project found")
+    if ("pom.xml" in foundNames) indicators.add("Maven project found")
+    if ("cargo.toml" in foundNames) indicators.add("Rust / Cargo project found")
+    if ("pyproject.toml" in foundNames || "requirements.txt" in foundNames) indicators.add("Python project configuration found")
+    if ("composer.json" in foundNames) indicators.add("PHP / Composer project found")
+    if ("pubspec.yaml" in foundNames) indicators.add("Flutter / Dart project found")
+    if ("dockerfile" in foundNames || "docker-compose.yml" in foundNames || "compose.yaml" in foundNames) indicators.add("Docker configuration found")
+    if (indicators.isEmpty()) indicators.add("No common project manifest detected; inspect the indexed paths.")
+    return ProjectIndex(indexed, extensionCounts, indicators, truncated)
 }
 
 private fun shellQuote(value: String): String =
