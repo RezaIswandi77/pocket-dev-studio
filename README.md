@@ -50,3 +50,12 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 3. Add Git status, diff, commit and push workflows.
 4. Benchmark lightweight quantized on-device models.
 5. Add project-aware explanations and patch previews with user approval.
+
+## Git workflow controls
+
+The Terminal tab includes reviewed Git workflow controls:
+- Stage selected paths by entering one repository-relative path per line.
+- Prepare a commit command from a user-entered commit message.
+- Prepare a push command for the current branch's configured remote.
+
+These controls only prepare shell commands. The user must inspect the command and confirm it in the existing Run dialog. Review `git status` and `git diff` before committing. Push uses the remote and credentials configured in Termux; Pocket Dev Studio does not store Git tokens.
