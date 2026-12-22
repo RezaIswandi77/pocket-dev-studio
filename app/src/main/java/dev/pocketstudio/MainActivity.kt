@@ -132,6 +132,7 @@ fun main() {
     var projectIndex by remember { mutableStateOf<ProjectIndex?>(null) }
     var isIndexingProject by remember { mutableStateOf(false) }
     var projectSearch by remember { mutableStateOf("") }
+    var symbolSearch by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
@@ -812,6 +813,55 @@ fun main() {
                                     }
                                 }
                             }
+                            Text("Cross-file symbol lookup", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Search declarations collected from the bounded source scan. Results show the symbol type and the file where it was found.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = symbolSearch,
+                                onValueChange = { symbolSearch = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Search class, function, interface, type…") }
+                            )
+                            val symbols = remember(index.sourceContexts) { buildSymbolLookup(index.sourceContexts) }
+                            val matchingSymbols = symbols.filter {
+                                symbolSearch.isBlank() ||
+                                    it.name.contains(symbolSearch.trim(), ignoreCase = true) ||
+                                    it.path.contains(symbolSearch.trim(), ignoreCase = true) ||
+                                    it.kind.contains(symbolSearch.trim(), ignoreCase = true)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${matchingSymbols.size} symbols", style = MaterialTheme.typography.labelSmall)
+                                Text("${symbols.size} indexed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (matchingSymbols.isEmpty()) {
+                                Text(
+                                    if (symbols.isEmpty()) "No declarations were detected in the scanned source files." else "No symbols match this search.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                matchingSymbols.take(80).forEach { symbol ->
+                                    Surface(
+                                        color = Color(0xFF0D1117),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(symbol.name, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Color(0xFF80CBC4))
+                                                Text(symbol.kind, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Text(symbol.path, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(symbol.declaration, fontFamily = FontFamily.Monospace, fontSize = 10.sp, maxLines = 2)
+                                        }
+                                    }
+                                }
+                                if (matchingSymbols.size > 80) Text("Showing first 80 symbols.", style = MaterialTheme.typography.labelSmall)
+                            }
                             Text("Project file search", style = MaterialTheme.typography.titleSmall)
                             OutlinedTextField(
                                 value = projectSearch,
@@ -1287,6 +1337,29 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
         if (imports.isEmpty() && declarations.isEmpty()) null else SourceSummary(path, imports, declarations)
     }
     return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, truncated)
+}
+
+private data class SymbolEntry(
+    val name: String,
+    val kind: String,
+    val path: String,
+    val declaration: String
+)
+
+private fun buildSymbolLookup(sources: List<SourceSummary>): List<SymbolEntry> {
+    val pattern = Regex("""\b(class|interface|object|enum|fun|function|def|struct|type|trait)\s+([A-Za-z_$][A-Za-z0-9_$]*)""")
+    return sources.flatMap { source ->
+        source.declarations.mapNotNull { declaration ->
+            val match = pattern.find(declaration) ?: return@mapNotNull null
+            SymbolEntry(
+                name = match.groupValues[2],
+                kind = match.groupValues[1],
+                path = source.path,
+                declaration = declaration
+            )
+        }
+    }.distinctBy { Triple(it.name, it.kind, it.path) }
+        .sortedWith(compareBy<SymbolEntry> { it.name.lowercase() }.thenBy { it.path.lowercase() })
 }
 
 private fun findDocumentFile(root: DocumentFile, relativePath: String): DocumentFile? {
