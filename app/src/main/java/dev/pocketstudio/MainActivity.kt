@@ -56,11 +56,13 @@ private data class EditorDocument(
 )
 
 private data class ManifestInfo(val path: String, val summary: List<String>)
+private data class SourceSummary(val path: String, val imports: List<String>, val declarations: List<String>)
 private data class ProjectIndex(
     val files: List<String>,
     val extensionCounts: Map<String, Int>,
     val indicators: List<String>,
     val manifests: List<ManifestInfo>,
+    val sourceContexts: List<SourceSummary>,
     val truncated: Boolean
 )
 
@@ -788,6 +790,28 @@ fun main() {
                                     }
                                 }
                             }
+                            if (index.sourceContexts.isNotEmpty()) {
+                                Text("Source context", style = MaterialTheme.typography.titleSmall)
+                                index.sourceContexts.forEach { source ->
+                                    Surface(
+                                        color = Color(0xFF0D1117),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(source.path, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF80CBC4))
+                                            if (source.imports.isNotEmpty()) {
+                                                Text("Imports", style = MaterialTheme.typography.labelSmall)
+                                                source.imports.take(5).forEach { Text(it, fontFamily = FontFamily.Monospace, fontSize = 10.sp, maxLines = 1) }
+                                            }
+                                            if (source.declarations.isNotEmpty()) {
+                                                Text("Declarations", style = MaterialTheme.typography.labelSmall)
+                                                source.declarations.take(8).forEach { Text(it, fontFamily = FontFamily.Monospace, fontSize = 10.sp, maxLines = 1) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Text("Project file search", style = MaterialTheme.typography.titleSmall)
                             OutlinedTextField(
                                 value = projectSearch,
@@ -1175,6 +1199,7 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
 
     var totalManifestBytes = 0
     val manifests = manifestFiles.take(12).mapNotNull { (path, file) ->
+        val fileName = file.name.orEmpty()
         val remaining = 48 * 1024 - totalManifestBytes
         if (remaining <= 0) return@mapNotNull null
         val limit = minOf(12 * 1024, remaining)
@@ -1194,7 +1219,7 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
         if (bytes.isEmpty()) return@mapNotNull ManifestInfo(path, listOf("Could not read this manifest."))
         val source = bytes.toString(Charsets.UTF_8)
         val summary = mutableListOf<String>()
-        if (file.name.equals("package.json", true) || file.name.equals("composer.json", true)) {
+        if (fileName.equals("package.json", true) || fileName.equals("composer.json", true)) {
             runCatching {
                 val json = JSONObject(source)
                 json.optString("name").takeIf { it.isNotBlank() }?.let { summary.add("name: " + it) }
@@ -1214,11 +1239,11 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
                 .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("//") }
                 .filter { line ->
                     when {
-                        file.name.startsWith("build.gradle") || file.name.startsWith("settings.gradle") ->
+                        fileName.startsWith("build.gradle") || fileName.startsWith("settings.gradle") ->
                             line.startsWith("plugins") || line.startsWith("id(") || line.startsWith("include") ||
                                 line.startsWith("implementation") || line.startsWith("api(") || line.startsWith("classpath")
-                        file.name == "requirements.txt" -> true
-                        file.name == "pyproject.toml" || file.name.equals("Cargo.toml", true) || file.name == "pubspec.yaml" ->
+                        fileName == "requirements.txt" -> true
+                        fileName == "pyproject.toml" || fileName.equals("Cargo.toml", true) || fileName == "pubspec.yaml" ->
                             line.startsWith("name") || line.startsWith("version") || line.startsWith("dependencies") ||
                                 line.startsWith("  ") || line.startsWith("[")
                         else -> line.startsWith("<project") || line.startsWith("<artifactId") ||
@@ -1232,7 +1257,45 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
         if (summary.isEmpty()) summary.add("Manifest found; no concise metadata could be extracted.")
         ManifestInfo(path, summary)
     }
-    return ProjectIndex(indexed, extensionCounts, indicators, manifests, truncated)
+    val sourceExtensions = setOf("kt", "kts", "java", "js", "jsx", "ts", "tsx", "py", "go", "rs", "php", "dart", "swift", "c", "cpp", "h")
+    val sourceCandidates = indexed.filter { path ->
+        path.substringAfterLast('.', "").lowercase() in sourceExtensions
+    }.take(80)
+    var totalSourceBytes = 0
+    val sourceContexts = sourceCandidates.mapNotNull { path ->
+        if (totalSourceBytes >= 512 * 1024) return@mapNotNull null
+        val file = findDocumentFile(root, path) ?: return@mapNotNull null
+        val limit = minOf(16 * 1024, 512 * 1024 - totalSourceBytes)
+        val bytes = runCatching {
+            resolver.openInputStream(file.uri)?.use { input ->
+                val buffer = ByteArray(limit)
+                var used = 0
+                while (used < limit) {
+                    val count = input.read(buffer, used, limit - used)
+                    if (count <= 0) break
+                    used += count
+                }
+                buffer.copyOf(used)
+            } ?: ByteArray(0)
+        }.getOrDefault(ByteArray(0))
+        totalSourceBytes += bytes.size
+        if (bytes.isEmpty()) return@mapNotNull null
+        val lines = bytes.toString(Charsets.UTF_8).lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+        val imports = lines.filter { it.startsWith("import ") || it.startsWith("from ") }.distinct().take(8)
+        val declarationPattern = Regex("""^(?:(?:export|public|private|protected|internal|abstract|async|static|final|const)\\s+)*(?:class|interface|object|enum|fun|function|def|struct|type|trait)\\s+[A-Za-z_$][A-Za-z0-9_$]*""")
+        val declarations = lines.filter { declarationPattern.containsMatchIn(it) }.distinct().take(12).map { it.take(140) }
+        if (imports.isEmpty() && declarations.isEmpty()) null else SourceSummary(path, imports, declarations)
+    }
+    return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, truncated)
+}
+
+private fun findDocumentFile(root: DocumentFile, relativePath: String): DocumentFile? {
+    var current = root
+    val segments = relativePath.split('/').filter { it.isNotBlank() }
+    for (segment in segments) {
+        current = current.listFiles().firstOrNull { it.name == segment } ?: return null
+    }
+    return current.takeIf { it.isFile }
 }
 
 private fun shellQuote(value: String): String =
