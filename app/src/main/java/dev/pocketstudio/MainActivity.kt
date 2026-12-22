@@ -6,18 +6,47 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedReader
 import java.io.InputStreamReader
+
+private data class EditorDocument(
+    val id: String,
+    val name: String,
+    val value: TextFieldValue,
+    val uri: Uri? = null,
+    val dirty: Boolean = false
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,49 +59,147 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PocketStudioApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var code by remember { mutableStateOf("// Pocket Dev Studio\n// Open a file or start writing here.\n\nfun main() {\n    println(\"Hello, Pocket!\")\n}\n") }
-    var fileName by remember { mutableStateOf("untitled.kt") }
+    val documents = remember {
+        mutableStateListOf(
+            EditorDocument(
+                id = "welcome",
+                name = "welcome.kt",
+                value = TextFieldValue(
+                    "// Pocket Dev Studio v0.2\n// Lightweight offline editor\n\nfun main() {\n    println(\"Hello, Pocket!\")\n}\n"
+                )
+            )
+        )
+    }
+    var selectedId by remember { mutableStateOf("welcome") }
+    val active = documents.firstOrNull { it.id == selectedId }
     var status by remember { mutableStateOf("Offline workspace ready") }
     var activeTab by remember { mutableStateOf("Editor") }
+    var searchText by remember { mutableStateOf("") }
+    var replaceText by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+    var showProjectFiles by remember { mutableStateOf(false) }
+    var projectRoot by remember { mutableStateOf<DocumentFile?>(null) }
+    val projectFiles = remember { mutableStateListOf<DocumentFile>() }
+    var pendingSaveId by remember { mutableStateOf<String?>(null) }
 
-    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    fun updateDocument(id: String, transform: (EditorDocument) -> EditorDocument) {
+        val index = documents.indexOfFirst { it.id == id }
+        if (index >= 0) documents[index] = transform(documents[index])
+    }
+
+    fun addOrSelectDocument(name: String, text: String, uri: Uri?) {
+        val id = uri?.toString() ?: "untitled-${System.nanoTime()}"
+        val existing = documents.firstOrNull { it.id == id }
+        if (existing != null) {
+            selectedId = existing.id
+            return
+        }
+        documents.add(EditorDocument(id, name, TextFieldValue(text), uri))
+        selectedId = id
+        status = "Opened: $name"
+    }
+
+    fun loadUri(uri: Uri) {
+        runCatching {
+            val text = context.contentResolver.openInputStream(uri)?.use { input ->
+                BufferedReader(InputStreamReader(input)).readText()
+            } ?: error("Cannot read selected file")
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            val name = DocumentFile.fromSingleUri(context, uri)?.name ?: "opened-file"
+            addOrSelectDocument(name, text, uri)
+        }.onFailure { status = "Open failed: ${it.message}" }
+    }
+
+    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) loadUri(uri)
+    }
+
+    val openFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    code = BufferedReader(InputStreamReader(input)).readText()
-                } ?: error("Cannot open file")
-                fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "opened-file"
-                status = "Opened: $fileName"
-            }.onFailure { status = "Open failed: ${it.message}" }
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                projectRoot = DocumentFile.fromTreeUri(context, uri)
+                projectFiles.clear()
+                projectFiles.addAll(projectRoot?.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: emptyList())
+                showProjectFiles = true
+                status = "Project folder opened"
+            }.onFailure { status = "Folder open failed: ${it.message}" }
         }
     }
-    val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
-        if (uri != null) {
+
+    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val id = pendingSaveId
+        if (uri != null && id != null) {
             runCatching {
-                context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use { it.write(code) }
-                    ?: error("Cannot write file")
-                fileName = uri.lastPathSegment?.substringAfterLast('/') ?: fileName
-                status = "Saved: $fileName"
+                val doc = documents.firstOrNull { it.id == id } ?: error("Document no longer exists")
+                context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+                    it.write(doc.value.text)
+                } ?: error("Cannot write file")
+                val name = DocumentFile.fromSingleUri(context, uri)?.name ?: doc.name
+                updateDocument(id) { it.copy(name = name, uri = uri, dirty = false) }
+                status = "Saved: $name"
             }.onFailure { status = "Save failed: ${it.message}" }
         }
+        pendingSaveId = null
     }
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    fun saveActive() {
+        val doc = active ?: return
+        val uri = doc.uri
+        if (uri == null) {
+            pendingSaveId = doc.id
+            saveAs.launch(doc.name)
+            return
+        }
+        runCatching {
+            context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+                it.write(doc.value.text)
+            } ?: error("Cannot write file")
+            updateDocument(doc.id) { it.copy(dirty = false) }
+            status = "Saved: ${doc.name}"
+        }.onFailure {
+            status = "Save failed; use Save As. ${it.message}"
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Color(0xFF8AB4F8),
+        secondary = Color(0xFF80CBC4),
+        background = Color(0xFF101318),
+        surface = Color(0xFF171B22)
+    )) {
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = {
                         Column {
                             Text("Pocket Dev Studio", style = MaterialTheme.typography.titleMedium)
-                            Text(fileName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                active?.name ?: "No document",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     },
                     actions = {
-                        IconButton(onClick = { openFile.launch(arrayOf("*/*")) }) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = "Open file")
+                        IconButton(onClick = { openFolder.launch(null) }) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = "Open project folder")
                         }
-                        IconButton(onClick = { saveFile.launch(fileName) }) {
-                            Icon(Icons.Default.Save, contentDescription = "Save file")
+                        IconButton(onClick = { openFile.launch(arrayOf("*/*")) }) {
+                            Icon(Icons.Default.Add, contentDescription = "Open file")
+                        }
+                        IconButton(onClick = { saveActive() }, enabled = active != null) {
+                            Icon(Icons.Default.Save, contentDescription = "Save")
                         }
                     }
                 )
@@ -90,37 +217,197 @@ private fun PocketStudioApp() {
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(12.dp)) {
-                when (activeTab) {
-                    "Editor" -> {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AssistChip(onClick = { openFile.launch(arrayOf("*/*")) }, label = { Text("Open") })
-                            AssistChip(onClick = { saveFile.launch(fileName) }, label = { Text("Save as") })
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = code,
-                            onValueChange = { code = it; status = "Unsaved changes" },
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            placeholder = { Text("Write code...") },
-                            supportingText = { Text("Plain-text editor · Local file access · Offline") }
-                        )
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 10.dp, vertical = 8.dp)) {
+                if (activeTab == "Editor") {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AssistChip(onClick = { openFile.launch(arrayOf("*/*")) }, label = { Text("Open file") })
+                        AssistChip(onClick = { openFolder.launch(null) }, label = { Text("Project") })
+                        AssistChip(onClick = {
+                            val id = "new-${System.nanoTime()}"
+                            documents.add(EditorDocument(id, "untitled.txt", TextFieldValue(""), null, true))
+                            selectedId = id
+                            status = "New document"
+                        }, label = { Text("New") })
+                        AssistChip(onClick = { showSearch = !showSearch }, label = { Text("Find / Replace") })
                     }
-                    "Terminal" -> FeaturePlaceholder(
+
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        documents.forEach { doc ->
+                            FilterChip(
+                                selected = doc.id == selectedId,
+                                onClick = { selectedId = doc.id },
+                                label = { Text(doc.name + if (doc.dirty) " •" else "") },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            if (documents.size > 1) {
+                                                documents.remove(doc)
+                                                if (selectedId == doc.id) selectedId = documents.first().id
+                                            } else {
+                                                doc.value.text
+                                            }
+                                        },
+                                        modifier = Modifier.size(22.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Close ${doc.name}", modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (showSearch) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = searchText,
+                            onValueChange = { searchText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Find") }
+                        )
+                        OutlinedTextField(
+                            value = replaceText,
+                            onValueChange = { replaceText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Replace with") }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                if (searchText.isNotEmpty() && active != null) {
+                                    val count = Regex(Regex.escape(searchText)).findAll(active.value.text).count()
+                                    status = "$count match(es)"
+                                }
+                            }) { Text("Count") }
+                            TextButton(onClick = {
+                                if (searchText.isNotEmpty() && active != null) {
+                                    val updated = active.value.text.replace(searchText, replaceText)
+                                    updateDocument(active.id) { it.copy(value = TextFieldValue(updated), dirty = true) }
+                                    status = "Replace all completed"
+                                }
+                            }) { Text("Replace all") }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    if (active != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            color = Color(0xFF0D1117),
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF293241))
+                        ) {
+                            BasicTextField(
+                                value = active.value,
+                                onValueChange = { next ->
+                                    updateDocument(active.id) { it.copy(value = next, dirty = true) }
+                                    status = "Unsaved changes"
+                                },
+                                modifier = Modifier.fillMaxSize().padding(12.dp),
+                                textStyle = TextStyle(
+                                    color = Color(0xFFE6EDF3),
+                                    fontSize = 13.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    lineHeight = 20.sp
+                                ),
+                                visualTransformation = syntaxHighlighting(),
+                                keyboardOptions = KeyboardOptions.Default,
+                                decorationBox = { inner ->
+                                    Box(Modifier.fillMaxSize()) {
+                                        if (active.value.text.isEmpty()) {
+                                            Text("Start coding...", color = Color(0xFF667085), fontFamily = FontFamily.Monospace)
+                                        }
+                                        inner()
+                                    }
+                                }
+                            )
+                        }
+                    } else {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("Open or create a file to start.")
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(active?.let { "${it.value.text.lines().size} lines · ${it.value.text.length} chars" } ?: "No file", style = MaterialTheme.typography.labelSmall)
+                        Text(if (active?.dirty == true) "Modified" else "Saved", style = MaterialTheme.typography.labelSmall)
+                    }
+                } else if (activeTab == "Terminal") {
+                    FeaturePlaceholder(
                         "Terminal",
-                        "Terminal integration is not enabled yet. The planned bridge will use Termux with explicit user-approved commands."
+                        "Termux bridge is the next implementation stage. This screen does not execute shell commands yet."
                     )
-                    else -> FeaturePlaceholder(
+                } else {
+                    FeaturePlaceholder(
                         "Local AI",
-                        "On-device AI is not bundled in this app. A compatible quantized model will be loaded separately after device memory and storage checks."
+                        "Local model runtime is not included yet. We will benchmark a small quantized model against your phone's 4 GB RAM before enabling inference."
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+
+        if (showProjectFiles) {
+            AlertDialog(
+                onDismissRequest = { showProjectFiles = false },
+                title = { Text(projectRoot?.name ?: "Project files") },
+                text = {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (projectFiles.isEmpty()) {
+                            Text("No files found in this folder.")
+                        }
+                        projectFiles.forEach { file ->
+                            TextButton(
+                                onClick = {
+                                    file.uri.let { loadUri(it) }
+                                    showProjectFiles = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(file.name ?: "Unnamed file", modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showProjectFiles = false }) { Text("Close") }
+                }
+            )
+        }
     }
+}
+
+private fun syntaxHighlighting(): VisualTransformation = VisualTransformation { input ->
+    val source = input.text
+    val styled = buildAnnotatedString {
+        append(source)
+        val tokens = Regex(
+            """//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60|\b(?:fun|val|var|class|object|interface|if|else|when|for|while|return|import|package|public|private|const|let|function|async|await|new|true|false|null|this|try|catch|throw)\b|\b\d+(?:\.\d+)?\b"""
+        )
+        tokens.findAll(source).forEach { match ->
+            val token = match.value
+            val color = when {
+                token.startsWith("//") || token.startsWith("/*") -> Color(0xFF7F9F7F)
+                token.startsWith("\"") || token.startsWith("'") || token.startsWith("`") -> Color(0xFFCE9178)
+                token.firstOrNull()?.isDigit() == true -> Color(0xFFB5CEA8)
+                else -> Color(0xFFC586C0)
+            }
+            addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
+        }
+    }
+    TransformedText(styled, OffsetMapping.Identity)
 }
 
 @Composable
@@ -131,6 +418,9 @@ private fun FeaturePlaceholder(title: String, message: String) {
     ) {
         Text(title, style = MaterialTheme.typography.headlineSmall)
         Text(message, style = MaterialTheme.typography.bodyMedium)
-        Text("This screen is intentionally marked as a placeholder; it does not pretend to execute commands or run an AI model.", style = MaterialTheme.typography.bodySmall)
+        Text(
+            "This capability is not implemented yet; the app will clearly distinguish working features from planned features.",
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
