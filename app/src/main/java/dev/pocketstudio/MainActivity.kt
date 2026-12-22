@@ -493,7 +493,11 @@ fun main() {
                                 "git branch --show-current",
                                 "git log -5 --oneline",
                                 "git diff --stat",
-                                "git diff --"
+                                "git diff --",
+                                "git diff --cached --stat",
+                                "git diff --cached",
+                                "git remote -v",
+                                "git branch -vv"
                             ).forEach { command ->
                                 AssistChip(
                                     onClick = { terminalCommand = command },
@@ -537,6 +541,18 @@ fun main() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Prepare stage selected paths") }
+                            OutlinedButton(
+                                onClick = {
+                                    val paths = gitStagePaths.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                                    if (paths.isEmpty()) {
+                                        status = "Enter at least one path to unstage"
+                                    } else {
+                                        terminalCommand = "git restore --staged -- " + paths.joinToString(" ") { shellQuote(it) }
+                                        status = "Review the unstage command, then run it"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Prepare unstage selected paths") }
                             OutlinedButton(
                                 onClick = {
                                     if (gitCommitMessage.isBlank()) {
@@ -694,6 +710,15 @@ fun main() {
                                 terminalOutput = ""
                                 terminalStderr = ""
                                 terminalExitCode = null
+                                terminalInternalError = ""
+                                context.getSharedPreferences("pocket_studio", 0).edit()
+                                    .remove("terminal_result_stdout")
+                                    .remove("terminal_result_stderr")
+                                    .remove("terminal_result_exit_code")
+                                    .remove("terminal_result_err")
+                                    .remove("terminal_result_errmsg")
+                                    .remove("terminal_result_execution_id")
+                                    .apply()
                                 val executionId = System.currentTimeMillis().toInt()
                                 val resultIntent = Intent(context, TermuxResultService::class.java).apply {
                                     putExtra(TermuxResultService.EXTRA_EXECUTION_ID, executionId)
