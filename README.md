@@ -2,14 +2,14 @@
 
 An offline-first native Android coding workspace designed for phones with limited RAM and storage.
 
-## Current status — v0.2.0 development
+## Current status — v0.4.0 development
 
 Implemented in the current source:
 - Native Android app using Kotlin and Jetpack Compose.
 - Offline plain-text editor with lightweight token coloring.
 - Open individual files through Android Storage Access Framework.
-- Select a project folder and browse its immediate files.
-- Multiple in-memory editor tabs.
+- Select a project folder and navigate nested directories with an Up action.
+- Multiple editor tabs with local draft recovery after restart.
 - Create documents, save to an existing URI, and Save As.
 - Find match count and replace-all in the active document.
 - Editor, Terminal, and Local AI workspace tabs.
@@ -17,7 +17,7 @@ Implemented in the current source:
 
 Limitations to be aware of:
 - Project browser currently lists files in the selected folder's first level; nested directory navigation is not implemented.
-- Tabs are in-memory. Unsaved work can be lost if Android terminates the app.
+- Draft recovery is stored in app-private SharedPreferences; it is a recovery copy, not a replacement for saving the original file.
 - Syntax coloring is lightweight regex-based highlighting, not a full language parser or LSP.
 - Terminal bridge, Git operations, and local AI inference are not implemented yet.
 - Build status must be checked in GitHub Actions; do not treat source commits as proof of a working APK.
@@ -40,8 +40,8 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 
 ## Roadmap
 
-1. Persist editor tabs and recover unsaved documents.
-2. Improve project navigation and editing ergonomics.
+1. Add file and folder creation, rename and delete operations.
+2. Improve editor navigation and editing ergonomics.
 3. Add a safe, explicit Termux integration.
 4. Add Git status, diff, commit and push workflows.
 5. Benchmark lightweight quantized on-device models.
