@@ -23,7 +23,7 @@ Limitations to be aware of:
 - Draft recovery is stored in app-private SharedPreferences; it is a recovery copy, not a replacement for saving the original file.
 - Syntax coloring is lightweight regex-based highlighting, not a full language parser or LSP.
 - Termux must be installed separately. The user must grant `com.termux.permission.RUN_COMMAND` to Pocket Dev Studio and enable `allow-external-apps = true` in Termux settings.
-- The terminal bridge receives the foreground session transcript and exit code through a Termux result PendingIntent. Foreground mode combines stdout/stderr into one transcript and returns only after the session ends; separate streams are available only in Termux background mode. Termux limits returned output to about 100 KB combined. The bridge uses Termux home; selected Android folder URIs are not translated into Termux paths.
+- The terminal bridge receives the foreground session transcript and exit code through a Termux result PendingIntent. Foreground mode combines stdout/stderr into one transcript and returns only after the session ends; separate streams are available only in Termux background mode. Termux limits returned output to about 100 KB combined. The working directory is configurable as an absolute Termux path and persisted locally. To access shared phone storage, run `termux-setup-storage` in Termux and use a path such as `/storage/emulated/0/Projects/name`; the Android folder-picker URI is not translated automatically, and Termux must have storage access.
 - Git operations and local AI inference are not implemented yet.
 - Build status must be checked in GitHub Actions; do not treat source commits as proof of a working APK.
 
