@@ -100,6 +100,13 @@ fun main() {
     var projectName by remember { mutableStateOf("") }
     var projectTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var terminalCommand by remember { mutableStateOf("pwd") }
+    var terminalWorkdir by remember {
+        mutableStateOf(
+            context.getSharedPreferences("pocket_studio", 0)
+                .getString("terminal_workdir", "/data/data/com.termux/files/home")
+                ?: "/data/data/com.termux/files/home"
+        )
+    }
     var pendingTerminalCommand by remember { mutableStateOf<String?>(null) }
     var terminalOutput by remember { mutableStateOf("") }
     var terminalStderr by remember { mutableStateOf("") }
@@ -420,6 +427,30 @@ fun main() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
+                            value = terminalWorkdir,
+                            onValueChange = {
+                                terminalWorkdir = it
+                                context.getSharedPreferences("pocket_studio", 0).edit()
+                                    .putString("terminal_workdir", it).apply()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Termux working directory") },
+                            singleLine = true,
+                            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        )
+                        Text(
+                            "Use an absolute Termux path. For shared phone storage, run termux-setup-storage in Termux first; a common path is /storage/emulated/0/YourProject. The Android folder-picker URI is not converted automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                terminalWorkdir = "/data/data/com.termux/files/home"
+                                context.getSharedPreferences("pocket_studio", 0).edit()
+                                    .putString("terminal_workdir", terminalWorkdir).apply()
+                            }
+                        ) { Text("Use Termux home") }
+                        OutlinedTextField(
                             value = terminalCommand,
                             onValueChange = { terminalCommand = it },
                             modifier = Modifier.fillMaxWidth(),
@@ -431,10 +462,14 @@ fun main() {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
-                                    if (terminalCommand.isNotBlank()) {
-                                        pendingTerminalCommand = terminalCommand.trim()
-                                    } else {
+                                    if (terminalCommand.isBlank()) {
                                         status = "Enter a command first"
+                                    } else if (!terminalWorkdir.trim().startsWith("/") ||
+                                        terminalWorkdir.contains("\n") || terminalWorkdir.contains("\r")
+                                    ) {
+                                        status = "Working directory must be an absolute path without line breaks"
+                                    } else {
+                                        pendingTerminalCommand = terminalCommand.trim()
                                     }
                                 },
                                 enabled = terminalCommand.isNotBlank()
@@ -535,7 +570,8 @@ fun main() {
                                 fontSize = 12.sp
                             )
                         }
-                        Text("Working directory: Termux home. Result is returned when the foreground session finishes.")
+                        Text("Working directory: $terminalWorkdir")
+                        Text("Result is returned when the foreground session finishes.")
                     }
                 },
                 confirmButton = {
@@ -568,7 +604,7 @@ fun main() {
                                     setClassName("com.termux", "com.termux.app.RunCommandService")
                                     putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
                                     putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", commandToRun))
-                                    putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+                                    putExtra("com.termux.RUN_COMMAND_WORKDIR", terminalWorkdir.trim())
                                     putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
                                     putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", resultPendingIntent)
                                 }
