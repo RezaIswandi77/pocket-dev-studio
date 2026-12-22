@@ -24,7 +24,7 @@ Limitations to be aware of:
 - Syntax coloring is lightweight regex-based highlighting, not a full language parser or LSP.
 - Termux must be installed separately. The user must grant `com.termux.permission.RUN_COMMAND` to Pocket Dev Studio and enable `allow-external-apps = true` in Termux settings.
 - The terminal bridge receives the foreground session transcript and exit code through a Termux result PendingIntent. Foreground mode combines stdout/stderr into one transcript and returns only after the session ends; separate streams are available only in Termux background mode. Termux limits returned output to about 100 KB combined. The working directory is configurable as an absolute Termux path and persisted locally. To access shared phone storage, run `termux-setup-storage` in Termux and use a path such as `/storage/emulated/0/Projects/name`; the Android folder-picker URI is not translated automatically, and Termux must have storage access.
-- Git operations and local AI inference are not implemented yet.
+- A read-only Git inspector preset group can run `git status`, current branch, recent log, and diff inspection through the reviewed Termux command bridge. It does not perform commit, checkout, push, or other history-changing operations.
 - Build status must be checked in GitHub Actions; do not treat source commits as proof of a working APK.
 
 ## Build
