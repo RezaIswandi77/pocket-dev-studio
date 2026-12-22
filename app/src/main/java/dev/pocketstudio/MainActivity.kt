@@ -57,12 +57,14 @@ private data class EditorDocument(
 
 private data class ManifestInfo(val path: String, val summary: List<String>)
 private data class SourceSummary(val path: String, val imports: List<String>, val declarations: List<String>)
+private data class ImportEdge(val fromPath: String, val toPath: String, val importText: String)
 private data class ProjectIndex(
     val files: List<String>,
     val extensionCounts: Map<String, Int>,
     val indicators: List<String>,
     val manifests: List<ManifestInfo>,
     val sourceContexts: List<SourceSummary>,
+    val importEdges: List<ImportEdge>,
     val truncated: Boolean
 )
 
@@ -813,6 +815,31 @@ fun main() {
                                     }
                                 }
                             }
+                            Text("Import relationship map", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Resolved relative imports between files in this project. External packages and unresolved aliases are omitted.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${index.importEdges.size} resolved links", style = MaterialTheme.typography.labelSmall)
+                                Text("${index.importEdges.map { it.fromPath }.distinct().size} importing files", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (index.importEdges.isEmpty()) {
+                                Text("No local relative imports could be resolved in the current scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                index.importEdges.take(60).forEach { edge ->
+                                    Surface(color = Color(0xFF0D1117), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(edge.fromPath, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("↓", fontSize = 11.sp, color = Color(0xFF80CBC4))
+                                            Text(edge.toPath, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF80CBC4))
+                                            Text(edge.importText, fontFamily = FontFamily.Monospace, fontSize = 9.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                if (index.importEdges.size > 60) Text("Showing first 60 relationships.", style = MaterialTheme.typography.labelSmall)
+                            }
                             Text("Cross-file symbol lookup", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "Search declarations collected from the bounded source scan. Results show the symbol type and the file where it was found.",
@@ -1336,7 +1363,37 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
         val declarations = lines.filter { declarationPattern.containsMatchIn(it) }.distinct().take(12).map { it.take(140) }
         if (imports.isEmpty() && declarations.isEmpty()) null else SourceSummary(path, imports, declarations)
     }
-    return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, truncated)
+    val importEdges = buildImportRelationships(sourceContexts, sourceCandidates)
+    return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, importEdges, truncated)
+}
+
+private fun buildImportRelationships(sources: List<SourceSummary>, sourcePaths: List<String>): List<ImportEdge> {
+    val edges = mutableListOf<ImportEdge>()
+    sources.forEach { source ->
+        source.imports.forEach { raw ->
+            val target = raw.substringAfter(" from ", "").trim().trim('"', '\'')
+                .ifBlank { raw.substringAfter("require(", "").substringBefore(")").trim().trim('"', '\'') }
+            if (target.isBlank() || (!target.startsWith(".") && !raw.startsWith("from "))) return@forEach
+            val parent = source.path.substringBeforeLast('/', "")
+            val segments = (parent.split('/') + target.split('/')).toMutableList()
+            val normalized = mutableListOf<String>()
+            segments.forEach { part ->
+                when (part) {
+                    "", "." -> Unit
+                    ".." -> if (normalized.isNotEmpty()) normalized.removeAt(normalized.lastIndex)
+                    else -> normalized.add(part)
+                }
+            }
+            val base = normalized.joinToString("/")
+            val suffixes = listOf("", ".kt", ".kts", ".java", ".js", ".jsx", ".ts", ".tsx", ".py", ".go", ".rs", ".php", ".dart", ".swift", ".c", ".cpp", ".h", "/index.js", "/index.ts", "/index.tsx", "/__init__.py")
+            val match = suffixes.firstNotNullOfOrNull { suffix ->
+                sourcePaths.firstOrNull { it == base + suffix }
+            }
+            if (match != null && match != source.path) edges.add(ImportEdge(source.path, match, raw))
+        }
+    }
+    return edges.distinctBy { Triple(it.fromPath, it.toPath, it.importText) }
+        .sortedWith(compareBy<ImportEdge> { it.fromPath.lowercase() }.thenBy { it.toPath.lowercase() })
 }
 
 private data class SymbolEntry(
