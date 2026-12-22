@@ -20,6 +20,7 @@ Implemented in the current source:
 - Bounded manifest reader for package.json, Composer, Gradle, Maven, Python, Cargo, and Flutter configuration. It extracts concise project metadata, scripts, and dependency counts/snippets where supported, with a maximum of 12 manifests, 12 KB per file, and 48 KB total read per scan.
 - Local project path filter to narrow the indexed file list without rescanning the project.
 - Lightweight source context extraction for common programming languages: reads a bounded sample of source files and summarizes imports and top-level class/function/type declarations. Limits are 80 files, 16 KB per file, and 512 KB total per scan.
+- Cross-file symbol lookup over the extracted source context: searches detected class, interface, object, enum, function, struct, and type declarations and shows each symbol's source path. Results are derived from the same bounded scan and capped to 80 visible matches; this is a lightweight index, not a compiler or language server.
 - Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog; foreground session transcript and exit code are returned to the app after the Termux session finishes. Includes quick-command shortcuts for common shell, Git, and npm tasks; shortcuts only populate the command field and never execute automatically.
 
 Limitations to be aware of:
@@ -53,7 +54,7 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 1. Improve editor navigation, editing ergonomics, and project search.
 2. Add a safe, explicit Termux integration.
 3. Add Git status, diff, commit and push workflows.
-4. Expand source context with cross-file symbol lookup and dependency-aware file selection for AI tasks.
+4. Expand source context with import-relationship mapping and dependency-aware file selection for AI tasks.
 5. Add project-aware explanations and patch previews with user approval.
 6. Benchmark lightweight quantized on-device models.
 
