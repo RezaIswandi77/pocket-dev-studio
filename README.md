@@ -17,6 +17,8 @@ Implemented in the current source:
 - Editor, Terminal, and Local AI workspace tabs.
 - No network dependency for the editor.
 - Lightweight local project index in the Local AI tab: scans the selected SAF project tree off the UI thread, skips common generated/dependency directories, counts file extensions, detects common project manifests, and displays indexed paths. The scan is bounded to 600 files and 10 directory levels; it does not upload or modify source files.
+- Bounded manifest reader for package.json, Composer, Gradle, Maven, Python, Cargo, and Flutter configuration. It extracts concise project metadata, scripts, and dependency counts/snippets where supported, with a maximum of 12 manifests, 12 KB per file, and 48 KB total read per scan.
+- Local project path filter to narrow the indexed file list without rescanning the project.
 - Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog; foreground session transcript and exit code are returned to the app after the Termux session finishes. Includes quick-command shortcuts for common shell, Git, and npm tasks; shortcuts only populate the command field and never execute automatically.
 
 Limitations to be aware of:
@@ -50,7 +52,7 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 1. Improve editor navigation, editing ergonomics, and project search.
 2. Add a safe, explicit Termux integration.
 3. Add Git status, diff, commit and push workflows.
-4. Expand project indexing with bounded manifest and source-file context extraction.
+4. Expand source-file context extraction with bounded imports and declaration indexing.
 5. Add project-aware explanations and patch previews with user approval.
 6. Benchmark lightweight quantized on-device models.
 
