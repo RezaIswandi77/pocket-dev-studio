@@ -55,7 +55,14 @@ private data class EditorDocument(
     val dirty: Boolean = false
 )
 
-private data class ProjectIndex(val files: List<String>, val extensionCounts: Map<String, Int>, val indicators: List<String>, val truncated: Boolean)
+private data class ManifestInfo(val path: String, val summary: List<String>)
+private data class ProjectIndex(
+    val files: List<String>,
+    val extensionCounts: Map<String, Int>,
+    val indicators: List<String>,
+    val manifests: List<ManifestInfo>,
+    val truncated: Boolean
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,6 +129,7 @@ fun main() {
     var terminalInternalError by remember { mutableStateOf("") }
     var projectIndex by remember { mutableStateOf<ProjectIndex?>(null) }
     var isIndexingProject by remember { mutableStateOf(false) }
+    var projectSearch by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
@@ -736,7 +744,7 @@ fun main() {
                                     isIndexingProject = true
                                     projectIndex = null
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) { runCatching { buildProjectIndex(root) } }
+                                        val result = withContext(Dispatchers.IO) { runCatching { buildProjectIndex(root, context.contentResolver) } }
                                         result.onSuccess {
                                             projectIndex = it
                                             status = "Indexed " + it.files.size + " project files"
@@ -763,9 +771,35 @@ fun main() {
                             }
                             Text("Detected project hints", style = MaterialTheme.typography.titleSmall)
                             index.indicators.forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
-                            Text("Indexed paths", style = MaterialTheme.typography.titleSmall)
-                            index.files.take(60).forEach { path -> Text(path, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1) }
-                            if (index.files.size > 60) Text("Showing first 60 paths.", style = MaterialTheme.typography.labelSmall)
+                            if (index.manifests.isNotEmpty()) {
+                                Text("Manifest reader", style = MaterialTheme.typography.titleSmall)
+                                index.manifests.forEach { manifest ->
+                                    Surface(
+                                        color = Color(0xFF0D1117),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(manifest.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Color(0xFF80CBC4))
+                                            manifest.summary.forEach { line ->
+                                                Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text("Project file search", style = MaterialTheme.typography.titleSmall)
+                            OutlinedTextField(
+                                value = projectSearch,
+                                onValueChange = { projectSearch = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Filter indexed paths") }
+                            )
+                            val filteredPaths = index.files.filter { it.contains(projectSearch.trim(), ignoreCase = true) }
+                            Text(filteredPaths.size.toString() + " matching paths", style = MaterialTheme.typography.labelSmall)
+                            filteredPaths.take(100).forEach { path -> Text(path, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1) }
+                            if (filteredPaths.size > 100) Text("Showing first 100 matches.", style = MaterialTheme.typography.labelSmall)
                         }
                         HorizontalDivider()
                         Text("Local AI runtime", style = MaterialTheme.typography.titleMedium)
@@ -1084,10 +1118,16 @@ fun main() {
     }
 }
 
-private fun buildProjectIndex(root: DocumentFile): ProjectIndex {
+private fun buildProjectIndex(root: DocumentFile, resolver: android.content.ContentResolver): ProjectIndex {
     val indexed = mutableListOf<String>()
     val extensionCounts = linkedMapOf<String, Int>()
     val foundNames = linkedSetOf<String>()
+    val manifestFiles = mutableListOf<Pair<String, DocumentFile>>()
+    val supportedManifests = setOf(
+        "package.json", "tsconfig.json", "build.gradle", "build.gradle.kts",
+        "settings.gradle", "settings.gradle.kts", "pom.xml", "requirements.txt",
+        "pyproject.toml", "cargo.toml", "composer.json", "pubspec.yaml"
+    )
     val ignoredDirectories = setOf("node_modules", ".git", "build", ".gradle", ".idea", ".next", "dist", "vendor")
     var truncated = false
 
@@ -1114,6 +1154,7 @@ private fun buildProjectIndex(root: DocumentFile): ProjectIndex {
                 val extension = name.substringAfterLast('.', "").lowercase().ifBlank { "[no extension]" }
                 extensionCounts[extension] = (extensionCounts[extension] ?: 0) + 1
                 foundNames.add(name.lowercase())
+                if (name.lowercase() in supportedManifests) manifestFiles.add(path to child)
             }
         }
     }
@@ -1131,7 +1172,65 @@ private fun buildProjectIndex(root: DocumentFile): ProjectIndex {
     if ("pubspec.yaml" in foundNames) indicators.add("Flutter / Dart project found")
     if ("dockerfile" in foundNames || "docker-compose.yml" in foundNames || "compose.yaml" in foundNames) indicators.add("Docker configuration found")
     if (indicators.isEmpty()) indicators.add("No common project manifest detected; inspect the indexed paths.")
-    return ProjectIndex(indexed, extensionCounts, indicators, truncated)
+
+    var totalManifestBytes = 0
+    val manifests = manifestFiles.take(12).mapNotNull { (path, file) ->
+        val remaining = 48 * 1024 - totalManifestBytes
+        if (remaining <= 0) return@mapNotNull null
+        val limit = minOf(12 * 1024, remaining)
+        val bytes = runCatching {
+            resolver.openInputStream(file.uri)?.use { input ->
+                val buffer = ByteArray(limit)
+                var used = 0
+                while (used < limit) {
+                    val count = input.read(buffer, used, limit - used)
+                    if (count <= 0) break
+                    used += count
+                }
+                buffer.copyOf(used)
+            } ?: ByteArray(0)
+        }.getOrDefault(ByteArray(0))
+        totalManifestBytes += bytes.size
+        if (bytes.isEmpty()) return@mapNotNull ManifestInfo(path, listOf("Could not read this manifest."))
+        val source = bytes.toString(Charsets.UTF_8)
+        val summary = mutableListOf<String>()
+        if (file.name.equals("package.json", true) || file.name.equals("composer.json", true)) {
+            runCatching {
+                val json = JSONObject(source)
+                json.optString("name").takeIf { it.isNotBlank() }?.let { summary.add("name: " + it) }
+                json.optString("version").takeIf { it.isNotBlank() }?.let { summary.add("version: " + it) }
+                listOf("scripts", "dependencies", "devDependencies").forEach { key ->
+                    val obj = json.optJSONObject(key)
+                    if (obj != null) {
+                        if (key == "scripts") {
+                            obj.keys().asSequence().take(8).forEach { script -> summary.add("script " + script + ": " + obj.optString(script).take(100)) }
+                        } else summary.add(key + ": " + obj.length() + " entries")
+                    }
+                }
+            }.onFailure { summary.add("JSON could not be parsed (file may be truncated or invalid).") }
+        } else {
+            source.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("//") }
+                .filter { line ->
+                    file.name.startsWith("build.gradle") || file.name.startsWith("settings.gradle") ->
+                        line.startsWith("plugins") || line.startsWith("id(") || line.startsWith("include") ||
+                            line.startsWith("implementation") || line.startsWith("api(") || line.startsWith("classpath")
+                    file.name == "requirements.txt" -> true
+                    file.name == "pyproject.toml" || file.name == "Cargo.toml" || file.name == "pubspec.yaml" ->
+                        line.startsWith("name") || line.startsWith("version") || line.startsWith("dependencies") ||
+                            line.startsWith("  ") || line.startsWith("[")
+                    else -> line.startsWith("<project") || line.startsWith("<artifactId") ||
+                        line.startsWith("<groupId") || line.startsWith("<version") ||
+                        line.startsWith("rootProject.name")
+                }
+                .take(8)
+                .forEach { summary.add(it.take(140)) }
+        }
+        if (summary.isEmpty()) summary.add("Manifest found; no concise metadata could be extracted.")
+        ManifestInfo(path, summary)
+    }
+    return ProjectIndex(indexed, extensionCounts, indicators, manifests, truncated)
 }
 
 private fun shellQuote(value: String): String =
