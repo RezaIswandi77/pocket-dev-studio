@@ -100,6 +100,8 @@ fun main() {
     var projectName by remember { mutableStateOf("") }
     var projectTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var terminalCommand by remember { mutableStateOf("pwd") }
+    var gitStagePaths by remember { mutableStateOf("") }
+    var gitCommitMessage by remember { mutableStateOf("") }
     var terminalWorkdir by remember {
         mutableStateOf(
             context.getSharedPreferences("pocket_studio", 0)
@@ -499,6 +501,66 @@ fun main() {
                                 )
                             }
                         }
+                        HorizontalDivider()
+                        Text("Git workflow", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Stage only the paths you list, one per line. Commit and push are separate actions and still require the command confirmation below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = gitStagePaths,
+                            onValueChange = { gitStagePaths = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Paths to stage · one per line") },
+                            minLines = 2,
+                            maxLines = 4,
+                            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        )
+                        OutlinedTextField(
+                            value = gitCommitMessage,
+                            onValueChange = { gitCommitMessage = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Commit message") },
+                            singleLine = true
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val paths = gitStagePaths.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                                    if (paths.isEmpty()) {
+                                        status = "Enter at least one path to stage"
+                                    } else {
+                                        terminalCommand = "git add -- " + paths.joinToString(" ") { shellQuote(it) }
+                                        status = "Review the staging command, then run it"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Prepare stage selected paths") }
+                            OutlinedButton(
+                                onClick = {
+                                    if (gitCommitMessage.isBlank()) {
+                                        status = "Enter a commit message first"
+                                    } else {
+                                        terminalCommand = "git commit -m " + shellQuote(gitCommitMessage.trim())
+                                        status = "Review the commit command, then run it"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Prepare commit") }
+                            OutlinedButton(
+                                onClick = {
+                                    terminalCommand = "git push"
+                                    status = "Check the active branch and remote before pushing"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Prepare push") }
+                        }
+                        Text(
+                            "These buttons only prepare a command. Nothing is staged, committed, or pushed until you review the command and confirm it in the Run dialog. Check git status and git diff before committing.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text(
                             "Presets only fill the command editor. Review and confirm every command before it is sent to Termux.",
                             style = MaterialTheme.typography.labelSmall,
@@ -892,6 +954,9 @@ fun main() {
         }
     }
 }
+
+private fun shellQuote(value: String): String =
+    "'" + value.replace("'", "'\\''") + "'"
 
 private fun syntaxHighlighting(): VisualTransformation = VisualTransformation { input ->
     val source = input.text
