@@ -1,6 +1,7 @@
 package dev.pocketstudio
 
 import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -98,6 +99,8 @@ fun main() {
     var projectAction by remember { mutableStateOf<String?>(null) }
     var projectName by remember { mutableStateOf("") }
     var projectTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var terminalCommand by remember { mutableStateOf("pwd") }
+    var pendingTerminalCommand by remember { mutableStateOf<String?>(null) }
 
     fun refreshProjectFolder(folder: DocumentFile) {
         currentFolder = folder
@@ -385,10 +388,57 @@ fun main() {
                         Text(if (active?.dirty == true) "Modified" else "Saved", style = MaterialTheme.typography.labelSmall)
                     }
                 } else if (activeTab == "Terminal") {
-                    FeaturePlaceholder(
-                        "Terminal",
-                        "Termux bridge is the next implementation stage. This screen does not execute shell commands yet."
-                    )
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Termux bridge", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Commands are sent to Termux in a visible foreground session. Nothing runs until you press Run and confirm the exact command.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = terminalCommand,
+                            onValueChange = { terminalCommand = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Shell command") },
+                            minLines = 2,
+                            maxLines = 5,
+                            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (terminalCommand.isNotBlank()) {
+                                        pendingTerminalCommand = terminalCommand.trim()
+                                    } else {
+                                        status = "Enter a command first"
+                                    }
+                                },
+                                enabled = terminalCommand.isNotBlank()
+                            ) { Text("Run command") }
+                            OutlinedButton(onClick = {
+                                val settings = Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:dev.pocketstudio")
+                                )
+                                runCatching { context.startActivity(settings) }
+                                    .onFailure { status = "Cannot open app settings: ${it.message}" }
+                            }) { Text("App permissions") }
+                        }
+                        HorizontalDivider()
+                        Text("First-time setup", style = MaterialTheme.typography.titleSmall)
+                        Text("1. Install Termux from a trusted source and open it once.")
+                        Text("2. In Android Settings → Apps → Pocket Dev Studio → Permissions, allow “Run commands in Termux environment” if it appears.")
+                        Text("3. In Termux, edit ~/.termux/termux.properties and set: allow-external-apps = true")
+                        Text("4. Restart Termux after changing its configuration.")
+                        Text(
+                            "This bridge currently uses Termux's foreground RUN_COMMAND session. It does not capture terminal output inside this editor, and it does not map Android folder-picker URIs to Termux paths yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 } else {
                     FeaturePlaceholder(
                         "Local AI",
@@ -398,6 +448,60 @@ fun main() {
                 Spacer(Modifier.height(6.dp))
                 Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+
+        if (pendingTerminalCommand != null) {
+            val commandToRun = pendingTerminalCommand.orEmpty()
+            AlertDialog(
+                onDismissRequest = { pendingTerminalCommand = null },
+                title = { Text("Run command in Termux?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("The following command will be sent to Termux and opened in a foreground session.")
+                        Surface(
+                            color = Color(0xFF0D1117),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                commandToRun,
+                                modifier = Modifier.padding(10.dp),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Text("Working directory: Termux home")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingTerminalCommand = null
+                        val permission = "com.termux.permission.RUN_COMMAND"
+                        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                            context.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            status = "Grant RUN_COMMAND permission in Android App info, then try again"
+                        } else {
+                            runCatching {
+                                val intent = Intent("com.termux.RUN_COMMAND").apply {
+                                    setClassName("com.termux", "com.termux.app.RunCommandService")
+                                    putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+                                    putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", commandToRun))
+                                    putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+                                    putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
+                                }
+                                context.startService(intent)
+                                status = "Command sent to Termux foreground session"
+                            }.onFailure {
+                                status = "Termux launch failed: ${it.message}. Check installation and permissions."
+                            }
+                        }
+                    }) { Text("Run in Termux") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingTerminalCommand = null }) { Text("Cancel") }
+                }
+            )
         }
 
         if (pendingCloseId != null) {
