@@ -1213,16 +1213,18 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
                 .map { it.trim() }
                 .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("//") }
                 .filter { line ->
-                    file.name.startsWith("build.gradle") || file.name.startsWith("settings.gradle") ->
-                        line.startsWith("plugins") || line.startsWith("id(") || line.startsWith("include") ||
-                            line.startsWith("implementation") || line.startsWith("api(") || line.startsWith("classpath")
-                    file.name == "requirements.txt" -> true
-                    file.name == "pyproject.toml" || file.name == "Cargo.toml" || file.name == "pubspec.yaml" ->
-                        line.startsWith("name") || line.startsWith("version") || line.startsWith("dependencies") ||
-                            line.startsWith("  ") || line.startsWith("[")
-                    else -> line.startsWith("<project") || line.startsWith("<artifactId") ||
-                        line.startsWith("<groupId") || line.startsWith("<version") ||
-                        line.startsWith("rootProject.name")
+                    when {
+                        file.name.startsWith("build.gradle") || file.name.startsWith("settings.gradle") ->
+                            line.startsWith("plugins") || line.startsWith("id(") || line.startsWith("include") ||
+                                line.startsWith("implementation") || line.startsWith("api(") || line.startsWith("classpath")
+                        file.name == "requirements.txt" -> true
+                        file.name == "pyproject.toml" || file.name.equals("Cargo.toml", true) || file.name == "pubspec.yaml" ->
+                            line.startsWith("name") || line.startsWith("version") || line.startsWith("dependencies") ||
+                                line.startsWith("  ") || line.startsWith("[")
+                        else -> line.startsWith("<project") || line.startsWith("<artifactId") ||
+                            line.startsWith("<groupId") || line.startsWith("<version") ||
+                            line.startsWith("rootProject.name")
+                    }
                 }
                 .take(8)
                 .forEach { summary.add(it.take(140)) }
