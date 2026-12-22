@@ -24,7 +24,8 @@ Limitations to be aware of:
 - Syntax coloring is lightweight regex-based highlighting, not a full language parser or LSP.
 - Termux must be installed separately. The user must grant `com.termux.permission.RUN_COMMAND` to Pocket Dev Studio and enable `allow-external-apps = true` in Termux settings.
 - The terminal bridge receives the foreground session transcript and exit code through a Termux result PendingIntent. Foreground mode combines stdout/stderr into one transcript and returns only after the session ends; separate streams are available only in Termux background mode. Termux limits returned output to about 100 KB combined. The working directory is configurable as an absolute Termux path and persisted locally. To access shared phone storage, run `termux-setup-storage` in Termux and use a path such as `/storage/emulated/0/Projects/name`; the Android folder-picker URI is not translated automatically, and Termux must have storage access.
-- A read-only Git inspector preset group can run `git status`, current branch, recent log, and diff inspection through the reviewed Termux command bridge. It does not perform commit, checkout, push, or other history-changing operations.
+- Git inspector presets cover short/porcelain status, current and listed branches, recent log, unstaged/staged diffs, remotes, and unresolved conflict paths.
+- Reviewed Git workflow controls can prepare stage, unstage, commit, push, fetch, branch switch, and fast-forward-only pull commands. No command runs until the user reviews it and confirms in the Run dialog.
 - Build status must be checked in GitHub Actions; do not treat source commits as proof of a working APK.
 
 ## Build
@@ -56,8 +57,8 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 The Terminal tab includes reviewed Git workflow controls:
 - Stage selected paths by entering one repository-relative path per line.
 - Unstage selected paths using the same path list.
-- Inspect staged diffs, staged diff statistics, configured remotes, and verbose branch tracking.
-- Prepare a commit command from a user-entered commit message.
-- Prepare a push command for the current branch's configured remote.
+- Inspect staged diffs, staged diff statistics, configured remotes, branch tracking, branch lists, porcelain status, and unresolved conflict paths.
+- Prepare commit and push commands.
+- Prepare fetch for all remotes, switch to a named branch, and fast-forward-only pull.
 
-These controls only prepare shell commands. The user must inspect the command and confirm it in the existing Run dialog. Review `git status` and `git diff` before committing. Push uses the remote and credentials configured in Termux; Pocket Dev Studio does not store Git tokens.
+These controls only prepare shell commands. The user must inspect the command and confirm it in the existing Run dialog. Check `git status` and both `git diff` and `git diff --cached` before committing. Switching branches can be blocked by uncommitted changes. `git pull --ff-only` refuses to create a merge commit but can still update the working tree, so review the current branch, remote, and local changes first. Push uses the remote and credentials configured in Termux; Pocket Dev Studio does not store Git tokens.
