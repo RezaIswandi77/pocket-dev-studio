@@ -16,6 +16,7 @@ Implemented in the current source:
 - Find match count and replace-all in the active document.
 - Editor, Terminal, and Local AI workspace tabs.
 - No network dependency for the editor.
+- Lightweight local project index in the Local AI tab: scans the selected SAF project tree off the UI thread, skips common generated/dependency directories, counts file extensions, detects common project manifests, and displays indexed paths. The scan is bounded to 600 files and 10 directory levels; it does not upload or modify source files.
 - Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog; foreground session transcript and exit code are returned to the app after the Termux session finishes. Includes quick-command shortcuts for common shell, Git, and npm tasks; shortcuts only populate the command field and never execute automatically.
 
 Limitations to be aware of:
@@ -49,8 +50,9 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 1. Improve editor navigation, editing ergonomics, and project search.
 2. Add a safe, explicit Termux integration.
 3. Add Git status, diff, commit and push workflows.
-4. Benchmark lightweight quantized on-device models.
+4. Expand project indexing with bounded manifest and source-file context extraction.
 5. Add project-aware explanations and patch previews with user approval.
+6. Benchmark lightweight quantized on-device models.
 
 ## Git workflow controls
 
