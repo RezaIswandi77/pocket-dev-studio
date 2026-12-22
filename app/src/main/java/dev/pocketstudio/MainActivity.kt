@@ -104,6 +104,7 @@ fun main() {
     var terminalOutput by remember { mutableStateOf("") }
     var terminalStderr by remember { mutableStateOf("") }
     var terminalExitCode by remember { mutableStateOf<Int?>(null) }
+    var terminalInternalError by remember { mutableStateOf("") }
 
     fun refreshProjectFolder(folder: DocumentFile) {
         currentFolder = folder
@@ -137,6 +138,10 @@ fun main() {
                 terminalExitCode = if (prefs.contains("terminal_result_exit_code")) {
                     prefs.getInt("terminal_result_exit_code", -1)
                 } else null
+                val termuxErr = prefs.getInt("terminal_result_err", -1)
+                terminalInternalError = if (termuxErr != -1) {
+                    prefs.getString("terminal_result_errmsg", "").orEmpty().ifBlank { "Termux internal error: $termuxErr" }
+                } else ""
                 delay(500)
             }
         }
@@ -450,6 +455,13 @@ fun main() {
                             style = MaterialTheme.typography.labelSmall,
                             color = if (terminalExitCode == 0) Color(0xFF80CBC4) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (terminalInternalError.isNotBlank()) {
+                            Text(
+                                terminalInternalError,
+                                color = Color(0xFFFF8A80),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         if (terminalOutput.isNotBlank()) {
                             Surface(
                                 color = Color(0xFF0D1117),
@@ -543,7 +555,8 @@ fun main() {
                                 val resultIntent = Intent(context, TermuxResultService::class.java).apply {
                                     putExtra(TermuxResultService.EXTRA_EXECUTION_ID, executionId)
                                 }
-                                val pendingFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                                val pendingFlags = android.app.PendingIntent.FLAG_ONE_SHOT or
+                                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or
                                     if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0
                                 val resultPendingIntent = android.app.PendingIntent.getService(
                                     context,
