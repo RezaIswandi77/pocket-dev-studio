@@ -135,6 +135,7 @@ fun main() {
     var isIndexingProject by remember { mutableStateOf(false) }
     var projectSearch by remember { mutableStateOf("") }
     var symbolSearch by remember { mutableStateOf("") }
+    var contextTargetPath by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
@@ -839,6 +840,49 @@ fun main() {
                                     }
                                 }
                                 if (index.importEdges.size > 60) Text("Showing first 60 relationships.", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text("Dependency-aware context builder", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Choose a scanned file to collect its own source summary plus directly related files. This is a bounded one-hop context preview, not an AI request.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = contextTargetPath,
+                                onValueChange = { contextTargetPath = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Target file path") },
+                                placeholder = { Text("src/App.tsx") }
+                            )
+                            val contextPaths = remember(index.sourceContexts, index.importEdges, contextTargetPath) {
+                                val target = contextTargetPath.trim()
+                                if (target.isBlank()) emptyList() else {
+                                    val related = index.importEdges.filter { it.fromPath == target || it.toPath == target }
+                                        .flatMap { listOf(it.fromPath, it.toPath) }
+                                    (listOf(target) + related).distinct().take(12)
+                                }
+                            }
+                            val contextSources = index.sourceContexts.filter { it.path in contextPaths }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${contextPaths.size} files in context", style = MaterialTheme.typography.labelSmall)
+                                Text("${contextSources.sumOf { it.imports.size + it.declarations.size }} extracted items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (contextTargetPath.isNotBlank()) {
+                                if (contextPaths.isEmpty() || contextSources.isEmpty()) {
+                                    Text("No indexed source context found for this path. Check spelling and scan limits.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    contextSources.forEach { source ->
+                                        Surface(color = Color(0xFF0D1117), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(source.path, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF80CBC4))
+                                                source.imports.take(5).forEach { Text(it, fontFamily = FontFamily.Monospace, fontSize = 9.sp, maxLines = 1) }
+                                                source.declarations.take(8).forEach { Text(it, fontFamily = FontFamily.Monospace, fontSize = 9.sp, maxLines = 1) }
+                                            }
+                                        }
+                                    }
+                                    Text("Preview is limited to the target and directly connected files; transitive dependency expansion is not included yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                             Text("Cross-file symbol lookup", style = MaterialTheme.typography.titleSmall)
                             Text(
