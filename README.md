@@ -55,6 +55,8 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 
 The Terminal tab includes reviewed Git workflow controls:
 - Stage selected paths by entering one repository-relative path per line.
+- Unstage selected paths using the same path list.
+- Inspect staged diffs, staged diff statistics, configured remotes, and verbose branch tracking.
 - Prepare a commit command from a user-entered commit message.
 - Prepare a push command for the current branch's configured remote.
 
