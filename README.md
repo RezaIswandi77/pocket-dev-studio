@@ -16,14 +16,14 @@ Implemented in the current source:
 - Find match count and replace-all in the active document.
 - Editor, Terminal, and Local AI workspace tabs.
 - No network dependency for the editor.
-- Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog and launch in a visible foreground Termux session.
+- Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog; foreground session transcript and exit code are returned to the app after the Termux session finishes.
 
 Limitations to be aware of:
 - File operations depend on the selected Android storage provider; some providers may reject create, rename, or delete operations.
 - Draft recovery is stored in app-private SharedPreferences; it is a recovery copy, not a replacement for saving the original file.
 - Syntax coloring is lightweight regex-based highlighting, not a full language parser or LSP.
 - Termux must be installed separately. The user must grant `com.termux.permission.RUN_COMMAND` to Pocket Dev Studio and enable `allow-external-apps = true` in Termux settings.
-- The current terminal bridge does not capture stdout/stderr inside Pocket Dev Studio and uses Termux home as its working directory; selected Android folder URIs are not translated into Termux paths.
+- The terminal bridge receives the foreground session transcript and exit code through a Termux result PendingIntent. Foreground mode combines stdout/stderr into one transcript and returns only after the session ends; separate streams are available only in Termux background mode. Termux limits returned output to about 100 KB combined. The bridge uses Termux home; selected Android folder URIs are not translated into Termux paths.
 - Git operations and local AI inference are not implemented yet.
 - Build status must be checked in GitHub Actions; do not treat source commits as proof of a working APK.
 
