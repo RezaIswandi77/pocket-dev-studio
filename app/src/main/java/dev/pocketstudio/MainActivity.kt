@@ -1314,10 +1314,11 @@ private fun buildContextBundle(
     val maxTotalBytes = 32 * 1024
     val maxFileBytes = 8 * 1024
     var totalBytes = 0
+    var includedFiles = 0
     val output = StringBuilder()
-    output.append("# Pocket Dev Studio source context\\n")
-    output.append("# Target: ").append(targetPath).append("\\n")
-    output.append("# Local preview only; no network request or file modification.\\n\\n")
+    output.append("# Pocket Dev Studio source context\n")
+    output.append("# Target: ").append(targetPath).append("\n")
+    output.append("# Local preview only; no network request or file modification.\n\n")
     paths.forEach { path ->
         val remaining = maxTotalBytes - totalBytes
         if (remaining <= 0) return@forEach
@@ -1337,14 +1338,15 @@ private fun buildContextBundle(
         }.getOrDefault(ByteArray(0))
         if (bytes.isEmpty()) return@forEach
         totalBytes += bytes.size
-        output.append("===== ").append(path).append(" =====\\n")
+        includedFiles++
+        output.append("===== ").append(path).append(" =====\n")
         output.append(bytes.toString(Charsets.UTF_8))
-        if (bytes.size == limit) output.append("\\n[File content may be truncated by the per-file or total size limit]")
-        output.append("\\n\\n")
+        if (bytes.size == limit) output.append("\n[File content may be truncated by the per-file or total size limit]")
+        output.append("\n\n")
     }
     if (totalBytes == 0) return "No readable source files found for this target. Check the path and folder permissions."
-    output.append("# Included ").append(paths.size).append(" candidate paths; read ")
-        .append(totalBytes).append(" bytes maximum.\\n")
+    output.append("# Included ").append(includedFiles).append(" files; read ")
+        .append(totalBytes).append(" bytes maximum.\n")
     return output.toString()
 }
 
