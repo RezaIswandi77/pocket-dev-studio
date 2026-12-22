@@ -1282,7 +1282,7 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
         if (bytes.isEmpty()) return@mapNotNull null
         val lines = bytes.toString(Charsets.UTF_8).lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
         val imports = lines.filter { it.startsWith("import ") || it.startsWith("from ") }.distinct().take(8)
-        val declarationPattern = Regex("""^(?:(?:export|public|private|protected|internal|abstract|async|static|final|const)\\s+)*(?:class|interface|object|enum|fun|function|def|struct|type|trait)\\s+[A-Za-z_$][A-Za-z0-9_$]*""")
+        val declarationPattern = Regex("""^(?:(?:export|public|private|protected|internal|abstract|async|static|final|const)\s+)*(?:class|interface|object|enum|fun|function|def|struct|type|trait)\s+[A-Za-z_$][A-Za-z0-9_$]*""")
         val declarations = lines.filter { declarationPattern.containsMatchIn(it) }.distinct().take(12).map { it.take(140) }
         if (imports.isEmpty() && declarations.isEmpty()) null else SourceSummary(path, imports, declarations)
     }
