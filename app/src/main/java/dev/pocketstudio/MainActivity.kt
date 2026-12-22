@@ -136,6 +136,8 @@ fun main() {
     var projectSearch by remember { mutableStateOf("") }
     var symbolSearch by remember { mutableStateOf("") }
     var contextTargetPath by remember { mutableStateOf("") }
+    var contextBundle by remember { mutableStateOf("") }
+    var isBuildingContext by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
@@ -864,6 +866,45 @@ fun main() {
                                 }
                             }
                             val contextSources = index.sourceContexts.filter { it.path in contextPaths }
+
+                            Button(
+                                onClick = {
+                                    val root = projectRoot
+                                    val target = contextTargetPath.trim()
+                                    if (root == null || target.isBlank()) {
+                                        status = "Choose a target file path first"
+                                    } else {
+                                        isBuildingContext = true
+                                        contextBundle = ""
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    buildContextBundle(root, target, contextPaths, context.contentResolver)
+                                                }
+                                            }
+                                            result.onSuccess {
+                                                contextBundle = it
+                                                status = "Context bundle prepared"
+                                            }.onFailure {
+                                                status = "Context build failed: " + it.message
+                                            }
+                                            isBuildingContext = false
+                                        }
+                                    }
+                                },
+                                enabled = contextTargetPath.isNotBlank() && !isBuildingContext,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (isBuildingContext) "Reading source files…" else "Build source context") }
+                            if (contextBundle.isNotBlank()) {
+                                Text("Source context bundle · bounded to 8 files / 32 KB", style = MaterialTheme.typography.labelMedium)
+                                OutlinedTextField(
+                                    value = contextBundle,
+                                    onValueChange = {},
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 360.dp),
+                                    readOnly = true,
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp)
+                                )
+                            }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("${contextPaths.size} files in context", style = MaterialTheme.typography.labelSmall)
                                 Text("${contextSources.sumOf { it.imports.size + it.declarations.size }} extracted items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1261,6 +1302,50 @@ fun main() {
             )
         }
     }
+}
+
+private fun buildContextBundle(
+    root: DocumentFile,
+    targetPath: String,
+    candidatePaths: List<String>,
+    resolver: android.content.ContentResolver
+): String {
+    val paths = (listOf(targetPath) + candidatePaths).distinct().take(8)
+    val maxTotalBytes = 32 * 1024
+    val maxFileBytes = 8 * 1024
+    var totalBytes = 0
+    val output = StringBuilder()
+    output.append("# Pocket Dev Studio source context\\n")
+    output.append("# Target: ").append(targetPath).append("\\n")
+    output.append("# Local preview only; no network request or file modification.\\n\\n")
+    paths.forEach { path ->
+        val remaining = maxTotalBytes - totalBytes
+        if (remaining <= 0) return@forEach
+        val file = findDocumentFile(root, path) ?: return@forEach
+        val limit = minOf(maxFileBytes, remaining)
+        val bytes = runCatching {
+            resolver.openInputStream(file.uri)?.use { input ->
+                val buffer = ByteArray(limit)
+                var used = 0
+                while (used < limit) {
+                    val count = input.read(buffer, used, limit - used)
+                    if (count <= 0) break
+                    used += count
+                }
+                buffer.copyOf(used)
+            } ?: ByteArray(0)
+        }.getOrDefault(ByteArray(0))
+        if (bytes.isEmpty()) return@forEach
+        totalBytes += bytes.size
+        output.append("===== ").append(path).append(" =====\\n")
+        output.append(bytes.toString(Charsets.UTF_8))
+        if (bytes.size == limit) output.append("\\n[File content may be truncated by the per-file or total size limit]")
+        output.append("\\n\\n")
+    }
+    if (totalBytes == 0) return "No readable source files found for this target. Check the path and folder permissions."
+    output.append("# Included ").append(paths.size).append(" candidate paths; read ")
+        .append(totalBytes).append(" bytes maximum.\\n")
+    return output.toString()
 }
 
 private fun buildProjectIndex(root: DocumentFile, resolver: android.content.ContentResolver): ProjectIndex {
