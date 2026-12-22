@@ -95,6 +95,9 @@ fun main() {
     val folderStack = remember { mutableStateListOf<DocumentFile>() }
     val projectFiles = remember { mutableStateListOf<DocumentFile>() }
     var pendingSaveId by remember { mutableStateOf<String?>(null) }
+    var projectAction by remember { mutableStateOf<String?>(null) }
+    var projectName by remember { mutableStateOf("") }
+    var projectTarget by remember { mutableStateOf<DocumentFile?>(null) }
 
     fun refreshProjectFolder(folder: DocumentFile) {
         currentFolder = folder
@@ -428,19 +431,15 @@ fun main() {
                 title = { Text(currentFolder?.name ?: projectRoot?.name ?: "Project files") },
                 text = {
                     Column(
-                        Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                currentFolder?.name ?: "Project root",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1
-                            )
+                            Text(currentFolder?.name ?: "Project root", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             TextButton(
                                 enabled = folderStack.size > 1,
                                 onClick = {
@@ -451,32 +450,170 @@ fun main() {
                                 }
                             ) { Text("Up") }
                         }
-                        if (projectFiles.isEmpty()) {
-                            Text("This folder is empty.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = {
+                                projectName = ""
+                                projectAction = "create_file"
+                            }, enabled = currentFolder?.canWrite() == true) { Text("+ File") }
+                            TextButton(onClick = {
+                                projectName = ""
+                                projectAction = "create_folder"
+                            }, enabled = currentFolder?.canWrite() == true) { Text("+ Folder") }
                         }
+                        if (projectFiles.isEmpty()) Text("This folder is empty.")
                         projectFiles.forEach { file ->
-                            TextButton(
-                                onClick = {
-                                    if (file.isDirectory) {
-                                        folderStack.add(file)
-                                        refreshProjectFolder(file)
-                                    } else {
-                                        loadUri(file.uri)
-                                        showProjectFiles = false
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    (if (file.isDirectory) "📁  " else "📄  ") + (file.name ?: "Unnamed item"),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                TextButton(
+                                    onClick = {
+                                        if (file.isDirectory) {
+                                            folderStack.add(file)
+                                            refreshProjectFolder(file)
+                                        } else {
+                                            loadUri(file.uri)
+                                            showProjectFiles = false
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        (if (file.isDirectory) "📁  " else "📄  ") + (file.name ?: "Unnamed item"),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        maxLines = 1
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    projectTarget = file
+                                    projectName = file.name.orEmpty()
+                                    projectAction = "rename"
+                                }, enabled = currentFolder?.canWrite() == true) { Text("Rename") }
+                                TextButton(onClick = {
+                                    projectTarget = file
+                                    projectAction = "delete"
+                                }, enabled = currentFolder?.canWrite() == true) { Text("Delete") }
                             }
                         }
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = { showProjectFiles = false }) { Text("Close") }
+                }
+            )
+        }
+
+        if (projectAction == "create_file" || projectAction == "create_folder" || projectAction == "rename") {
+            val action = projectAction
+            AlertDialog(
+                onDismissRequest = { projectAction = null; projectTarget = null },
+                title = {
+                    Text(when (action) {
+                        "create_file" -> "Create file"
+                        "create_folder" -> "Create folder"
+                        else -> "Rename item"
+                    })
+                },
+                text = {
+                    OutlinedTextField(
+                        value = projectName,
+                        onValueChange = { projectName = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val folder = currentFolder
+                        val name = projectName.trim()
+                        if (folder == null || !folder.canWrite()) {
+                            status = "Folder is not writable"
+                        } else if (name.isBlank() || name == "." || name == ".." || name.contains("/") || name.contains("\\\\")) {
+                            status = "Enter a valid name without path separators"
+                        } else {
+                            runCatching {
+                                when (action) {
+                                    "create_file" -> {
+                                        val mime = when (name.substringAfterLast('.', "").lowercase()) {
+                                            "kt" -> "text/x-kotlin"
+                                            "java" -> "text/x-java"
+                                            "js" -> "application/javascript"
+                                            "ts" -> "application/typescript"
+                                            "json" -> "application/json"
+                                            "html" -> "text/html"
+                                            "css" -> "text/css"
+                                            "md" -> "text/markdown"
+                                            else -> "text/plain"
+                                        }
+                                        val created = folder.createFile(mime, name) ?: error("File creation was rejected by storage provider")
+                                        refreshProjectFolder(folder)
+                                        loadUri(created.uri)
+                                        showProjectFiles = false
+                                        status = "Created file: $name"
+                                    }
+                                    "create_folder" -> {
+                                        folder.createDirectory(name) ?: error("Folder creation was rejected by storage provider")
+                                        refreshProjectFolder(folder)
+                                        status = "Created folder: $name"
+                                    }
+                                    "rename" -> {
+                                        val target = projectTarget ?: error("Item no longer exists")
+                                        val oldUri = target.uri.toString()
+                                        if (!target.renameTo(name)) error("Storage provider could not rename this item")
+                                        val newName = target.name ?: name
+                                        documents.filter { it.uri?.toString() == oldUri }.forEach { doc ->
+                                            updateDocument(doc.id) { it.copy(name = newName) }
+                                        }
+                                        refreshProjectFolder(folder)
+                                        status = "Renamed to: $newName"
+                                    }
+                                }
+                            }.onFailure { status = "Project operation failed: ${it.message}" }
+                        }
+                        projectAction = null
+                        projectTarget = null
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { projectAction = null; projectTarget = null }) { Text("Cancel") }
+                }
+            )
+        }
+
+        if (projectAction == "delete") {
+            val target = projectTarget
+            AlertDialog(
+                onDismissRequest = { projectAction = null; projectTarget = null },
+                title = { Text("Delete item?") },
+                text = { Text("This permanently deletes ${target?.name ?: "the selected item"} from the selected project folder. This cannot be undone.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val folder = currentFolder
+                        val item = projectTarget
+                        if (folder == null || item == null || !folder.canWrite()) {
+                            status = "Cannot delete this item"
+                        } else {
+                            val uriText = item.uri.toString()
+                            if (item.delete()) {
+                                val removed = documents.filter { it.uri?.toString() == uriText }
+                                documents.removeAll(removed.toSet())
+                                if (documents.isEmpty()) {
+                                    documents.add(EditorDocument("welcome", "welcome.kt", TextFieldValue("")))
+                                }
+                                if (removed.any { it.id == selectedId }) selectedId = documents.first().id
+                                refreshProjectFolder(folder)
+                                status = "Deleted: ${item.name ?: "item"}"
+                            } else {
+                                status = "Storage provider could not delete this item"
+                            }
+                        }
+                        projectAction = null
+                        projectTarget = null
+                    }) { Text("Delete") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { projectAction = null; projectTarget = null }) { Text("Cancel") }
                 }
             )
         }
