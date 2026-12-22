@@ -16,7 +16,7 @@ Implemented in the current source:
 - Find match count and replace-all in the active document.
 - Editor, Terminal, and Local AI workspace tabs.
 - No network dependency for the editor.
-- Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog; foreground session transcript and exit code are returned to the app after the Termux session finishes.
+- Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog; foreground session transcript and exit code are returned to the app after the Termux session finishes. Includes quick-command shortcuts for common shell, Git, and npm tasks; shortcuts only populate the command field and never execute automatically.
 
 Limitations to be aware of:
 - File operations depend on the selected Android storage provider; some providers may reject create, rename, or delete operations.
