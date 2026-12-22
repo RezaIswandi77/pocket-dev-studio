@@ -1371,8 +1371,10 @@ private fun buildImportRelationships(sources: List<SourceSummary>, sourcePaths: 
     val edges = mutableListOf<ImportEdge>()
     sources.forEach { source ->
         source.imports.forEach { raw ->
-            val target = raw.substringAfter(" from ", "").trim().trim('"', '\'')
+            val target = raw.substringAfter(" from ", "")
+                .ifBlank { if (raw.startsWith("from ")) raw.substringAfter("from ").substringBefore(" import ") else "" }
                 .ifBlank { raw.substringAfter("require(", "").substringBefore(")").trim().trim('"', '\'') }
+                .trim().trim('"', '\'')
             if (target.isBlank() || (!target.startsWith(".") && !raw.startsWith("from "))) return@forEach
             val parent = source.path.substringBeforeLast('/', "")
             val segments = (parent.split('/') + target.split('/')).toMutableList()
