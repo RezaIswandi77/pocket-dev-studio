@@ -2,13 +2,15 @@
 
 An offline-first native Android coding workspace designed for phones with limited RAM and storage.
 
-## Current status — v0.4.0 development
+## Current status — v0.5.0 development
 
 Implemented in the current source:
 - Native Android app using Kotlin and Jetpack Compose.
 - Offline plain-text editor with lightweight token coloring.
 - Open individual files through Android Storage Access Framework.
 - Select a project folder and navigate nested directories with an Up action.
+- Create files and folders in the selected writable directory.
+- Rename project items and delete them only after an explicit confirmation.
 - Multiple editor tabs with local draft recovery after restart.
 - Create documents, save to an existing URI, and Save As.
 - Find match count and replace-all in the active document.
@@ -16,7 +18,7 @@ Implemented in the current source:
 - No network dependency for the editor.
 
 Limitations to be aware of:
-- Project browser currently lists files in the selected folder's first level; nested directory navigation is not implemented.
+- File operations depend on the selected Android storage provider; some providers may reject create, rename, or delete operations.
 - Draft recovery is stored in app-private SharedPreferences; it is a recovery copy, not a replacement for saving the original file.
 - Syntax coloring is lightweight regex-based highlighting, not a full language parser or LSP.
 - Terminal bridge, Git operations, and local AI inference are not implemented yet.
@@ -40,9 +42,8 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 
 ## Roadmap
 
-1. Add file and folder creation, rename and delete operations.
-2. Improve editor navigation and editing ergonomics.
-3. Add a safe, explicit Termux integration.
-4. Add Git status, diff, commit and push workflows.
-5. Benchmark lightweight quantized on-device models.
-6. Add project-aware explanations and patch previews with user approval.
+1. Improve editor navigation, editing ergonomics, and project search.
+2. Add a safe, explicit Termux integration.
+3. Add Git status, diff, commit and push workflows.
+4. Benchmark lightweight quantized on-device models.
+5. Add project-aware explanations and patch previews with user approval.
