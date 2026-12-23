@@ -147,6 +147,8 @@ fun main() {
     var pendingBatchPatches by remember { mutableStateOf<List<BatchFilePatch>>(emptyList()) }
     var pendingBatchReview by remember { mutableStateOf(false) }
     var isPreparingBatch by remember { mutableStateOf(false) }
+    var agentTaskGoal by remember { mutableStateOf("") }
+    var agentTaskPlan by remember { mutableStateOf<AgentTaskPlan?>(null) }
     val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
@@ -749,6 +751,71 @@ fun main() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        Text("Agent Task Planner · local heuristic", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Turn a development goal into a reviewable task outline. Suggestions are generated locally from file paths, declarations and resolved imports; this is not an AI model and it does not edit files or run commands.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = agentTaskGoal,
+                            onValueChange = { agentTaskGoal = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            maxLines = 4,
+                            label = { Text("What do you want to accomplish?") },
+                            placeholder = { Text("Example: refactor authentication and add validation") }
+                        )
+                        Button(
+                            onClick = {
+                                val index = projectIndex
+                                if (index == null) {
+                                    status = "Scan the project before planning a task"
+                                } else if (agentTaskGoal.isBlank()) {
+                                    status = "Describe the task first"
+                                } else {
+                                    agentTaskPlan = buildAgentTaskPlan(agentTaskGoal, index)
+                                    status = "Local task plan prepared for review"
+                                }
+                            },
+                            enabled = projectIndex != null && agentTaskGoal.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Create local task plan") }
+                        agentTaskPlan?.let { plan ->
+                            HorizontalDivider()
+                            Text("Proposed workflow", style = MaterialTheme.typography.titleMedium)
+                            Text(plan.goal, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Heuristic planning · ${plan.candidatePaths.size} candidate files · no changes made",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            plan.steps.forEachIndexed { stepIndex, step ->
+                                Surface(color = Color(0xFF0D1117), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("${stepIndex + 1}. ${step.title}", style = MaterialTheme.typography.titleSmall, color = Color(0xFF80CBC4))
+                                        Text(step.detail, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                            Text("Candidate files · inspect before trusting", style = MaterialTheme.typography.titleSmall)
+                            if (plan.candidatePaths.isEmpty()) {
+                                Text("No strong file match. Search the project index manually and refine the task description.", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                plan.candidatePaths.forEach { path ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(path, modifier = Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                                        TextButton(onClick = { contextTargetPath = path }) { Text("Use as context target") }
+                                    }
+                                }
+                            }
+                            Text(
+                                "Planner limitation: path and symbol matching can miss indirect dependencies, dynamic imports, generated code and framework conventions. Verify the candidate list before creating a patch.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFFCC80)
+                            )
+                        }
+                        HorizontalDivider()
                         Text("Project Intelligence", style = MaterialTheme.typography.titleLarge)
                         Text("Build a lightweight project index locally. It records file paths and language/configuration hints; it does not upload or modify source files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(projectRoot?.name?.let { "Project: " + it } ?: "Open a project folder first using the folder icon.")
@@ -1737,6 +1804,53 @@ private fun buildContextBundle(
     output.append("# Included ").append(includedFiles).append(" files; read ")
         .append(totalBytes).append(" bytes maximum.\n")
     return output.toString()
+}
+
+private data class AgentTaskStep(val title: String, val detail: String)
+private data class AgentTaskPlan(
+    val goal: String,
+    val steps: List<AgentTaskStep>,
+    val candidatePaths: List<String>
+)
+
+private fun buildAgentTaskPlan(goal: String, index: ProjectIndex): AgentTaskPlan {
+    val stopWords = setOf("the", "and", "for", "with", "from", "into", "this", "that", "buat", "untuk", "dengan", "yang", "dan", "pada", "dari", "agar", "bisa", "add", "fix", "make")
+    val terms = Regex("[A-Za-z0-9_]{3,}")
+        .findAll(goal.lowercase())
+        .map { it.value }
+        .filter { it !in stopWords }
+        .distinct()
+        .take(16)
+        .toList()
+    val sourceByPath = index.sourceContexts.associateBy { it.path }
+    val scored = index.files.mapNotNull { path ->
+        val source = sourceByPath[path]
+        val searchable = buildString {
+            append(path.lowercase()).append(' ')
+            source?.declarations?.forEach { append(it.lowercase()).append(' ') }
+            source?.imports?.forEach { append(it.lowercase()).append(' ') }
+        }
+        val matches = terms.count { term -> searchable.contains(term) }
+        if (matches == 0) null else path to matches
+    }.sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+    val initial = scored.take(6).map { it.first }
+    val connected = index.importEdges
+        .filter { it.fromPath in initial || it.toPath in initial }
+        .flatMap { listOf(it.fromPath, it.toPath) }
+    val candidates = (initial + connected).distinct().take(8)
+    val focus = if (candidates.isEmpty()) {
+        "No high-confidence file candidates were found. Search the indexed paths and identify the entry point manually."
+    } else {
+        "Start with ${candidates.take(4).joinToString()}, then inspect directly connected imports before deciding the change boundary."
+    }
+    val steps = listOf(
+        AgentTaskStep("Clarify acceptance criteria", "Translate the goal into observable behavior, edge cases, compatibility constraints and a definition of done."),
+        AgentTaskStep("Inspect likely source files", focus),
+        AgentTaskStep("Trace dependencies and risks", "Check callers, imported modules, tests, configuration and data contracts. The current import graph is heuristic and may be incomplete."),
+        AgentTaskStep("Prepare a bounded change proposal", "Draft complete replacement content for affected existing files, or split new-file creation into a separately reviewed operation. Do not write files during planning."),
+        AgentTaskStep("Review and verify", "Inspect every diff, approve changes explicitly, run focused tests or build commands, then review the resulting Git diff.")
+    )
+    return AgentTaskPlan(goal.trim().take(500), steps, candidates)
 }
 
 private fun buildProjectIndex(root: DocumentFile, resolver: android.content.ContentResolver): ProjectIndex {
