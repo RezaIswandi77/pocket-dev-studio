@@ -20,6 +20,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Validate Android manifest XML
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          manifest = ET.parse("app/src/main/AndroidManifest.xml").getroot()
+          if manifest.tag != "manifest":
+              raise SystemExit("AndroidManifest.xml must have a <manifest> root element")
+          application = manifest.find("application")
+          if application is None:
+              raise SystemExit("AndroidManifest.xml is missing <application>")
+          print("Android manifest XML is valid.")
+          PY
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
@@ -35,5 +48,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: pocket-dev-studio-debug
+          name: pocket-dev-studio-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
