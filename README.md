@@ -23,7 +23,7 @@ Implemented in the current source:
 - Cross-file symbol lookup over the extracted source context: searches detected class, interface, object, enum, function, struct, and type declarations and shows each symbol's source path. Results are derived from the same bounded scan and capped to 80 visible matches; this is a lightweight index, not a compiler or language server.
 - Import relationship mapping for resolvable relative imports: displays source-to-target file links for common JavaScript/TypeScript and Python-style relative imports. It intentionally excludes external packages and unresolved aliases; it is a lightweight heuristic, not a compiler-grade dependency graph.
 - Dependency-aware context builder: enter a scanned source path and build a local, read-only source bundle containing the target plus directly connected files from the import map. The bundle is capped at 8 files, 8 KB per file, and 32 KB total; it is displayed in a copyable/read-only text field for manual use. It does not call an AI model, modify files, or expand transitive dependencies.
-- Human-reviewed file replacement workflow: paste a complete proposed file body, select a project-relative target path, preview current and proposed contents, then explicitly approve replacement. The app re-reads the file before writing and aborts if it changed after review. This is a guarded whole-file replacement, not a line-level unified diff or autonomous AI patch generator.
+- Human-reviewed file replacement workflow: paste a complete proposed file body, select a project-relative target path, inspect a bounded line-level diff plus current/proposed content previews, then explicitly approve replacement. The app re-reads the file before writing and aborts if it changed after review. The LCS diff is limited to 180 lines per version and 240 displayed changes to keep low-memory phones responsive. This remains a guarded whole-file replacement, not an autonomous AI patch generator.
 - Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog; foreground session transcript and exit code are returned to the app after the Termux session finishes. Includes quick-command shortcuts for common shell, Git, and npm tasks; shortcuts only populate the command field and never execute automatically.
 
 Limitations to be aware of:
@@ -58,7 +58,7 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 2. Add a safe, explicit Termux integration.
 3. Add Git status, diff, commit and push workflows.
 4. Improve import resolution and add dependency-aware file selection for AI tasks.
-5. Add project-aware explanations and patch previews with user approval.
+5. Expand reviewed patch workflows toward multi-file proposals and project-aware explanations.
 6. Benchmark lightweight quantized on-device models.
 
 ## Git workflow controls
