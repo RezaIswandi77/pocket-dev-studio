@@ -116,6 +116,7 @@ fun main() {
     var projectName by remember { mutableStateOf("") }
     var projectTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var terminalCommand by remember { mutableStateOf("pwd") }
+    var verificationCommands by remember { mutableStateOf<List<String>>(emptyList()) }
     var gitStagePaths by remember { mutableStateOf("") }
     var gitCommitMessage by remember { mutableStateOf("") }
     var gitBranchName by remember { mutableStateOf("") }
@@ -520,6 +521,42 @@ fun main() {
                                     onClick = { terminalCommand = command },
                                     label = { Text(command, maxLines = 1) }
                                 )
+                            }
+                        }
+                        HorizontalDivider()
+                        Text("Verification planner", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Generate test/build suggestions from the latest local project index. Suggestions are heuristics; select one to review it in the command editor. Nothing runs automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val index = projectIndex
+                                if (index == null) {
+                                    verificationCommands = emptyList()
+                                    status = "Scan the project in Local AI first, then generate verification suggestions"
+                                } else {
+                                    verificationCommands = buildVerificationCommands(index)
+                                    status = "Generated ${verificationCommands.size} verification suggestions"
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Generate verification suggestions") }
+                        if (verificationCommands.isNotEmpty()) {
+                            Text("Choose a command to place it in the editor:", style = MaterialTheme.typography.labelSmall)
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                verificationCommands.forEach { command ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            terminalCommand = command
+                                            status = "Command prepared. Check working directory and review before running."
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(command, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 2)
+                                    }
+                                }
                             }
                         }
                         Text("Git inspector · read-only", style = MaterialTheme.typography.labelMedium)
@@ -2050,6 +2087,53 @@ private fun buildAgentTaskPlan(goal: String, index: ProjectIndex): AgentTaskPlan
         AgentTaskStep("Review and verify", "Inspect every diff, approve changes explicitly, run focused tests or build commands, then review the resulting Git diff.")
     )
     return AgentTaskPlan(goal.trim().take(500), steps, candidates)
+}
+
+private fun buildVerificationCommands(index: ProjectIndex): List<String> {
+    val paths = index.files.map { it.lowercase() }.toSet()
+    val commands = linkedSetOf<String>()
+    commands.add("git diff --check")
+
+    if ("gradlew" in paths) {
+        commands.add("./gradlew test")
+        if (paths.any { it.endsWith("app/build.gradle") || it.endsWith("app/build.gradle.kts") }) {
+            commands.add("./gradlew :app:assembleDebug")
+        }
+    } else if (paths.any { it.endsWith("build.gradle") || it.endsWith("build.gradle.kts") }) {
+        commands.add("gradle test")
+    }
+
+    val packageManager = when {
+        "pnpm-lock.yaml" in paths -> "pnpm"
+        "yarn.lock" in paths -> "yarn"
+        else -> "npm"
+    }
+    val packageManifest = index.manifests.firstOrNull { it.path.substringAfterLast('/').equals("package.json", true) }
+    val scripts = packageManifest?.summary.orEmpty()
+        .mapNotNull { line ->
+            Regex("^script ([A-Za-z0-9:_-]+):").find(line)?.groupValues?.get(1)
+        }.toSet()
+    listOf("test", "lint", "typecheck", "build").filter { it in scripts }.forEach { script ->
+        commands.add(
+            when {
+                packageManager == "yarn" -> "yarn $script"
+                packageManager == "pnpm" -> "pnpm run $script"
+                else -> "npm run $script"
+            }
+        )
+    }
+
+    if ("pom.xml" in paths) commands.add("mvn test")
+    if ("cargo.toml" in paths) commands.add("cargo test")
+    if (paths.any { it == "pyproject.toml" || it.endsWith("/pyproject.toml") } ||
+        paths.any { it == "pytest.ini" || it.endsWith("/pytest.ini") }) {
+        commands.add("python -m pytest")
+    }
+    if ("pubspec.yaml" in paths) {
+        commands.add("flutter analyze")
+        if (paths.any { it.startsWith("test/") }) commands.add("flutter test")
+    }
+    return commands.take(8)
 }
 
 private fun buildProjectIndex(root: DocumentFile, resolver: android.content.ContentResolver): ProjectIndex {
