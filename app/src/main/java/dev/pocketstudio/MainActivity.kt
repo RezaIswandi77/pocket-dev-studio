@@ -143,6 +143,10 @@ fun main() {
     var patchOriginal by remember { mutableStateOf("") }
     var pendingPatchReview by remember { mutableStateOf(false) }
     var isPreparingPatch by remember { mutableStateOf(false) }
+    var batchPatchInput by remember { mutableStateOf("") }
+    var pendingBatchPatches by remember { mutableStateOf<List<BatchFilePatch>>(emptyList()) }
+    var pendingBatchReview by remember { mutableStateOf(false) }
+    var isPreparingBatch by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
@@ -987,6 +991,47 @@ fun main() {
                                 enabled = !isPreparingPatch && patchTargetPath.isNotBlank() && patchReplacement.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (isPreparingPatch) "Reading target file…" else "Review proposed change") }
+                            Text("Multi-file Patch · JSON proposal", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Prepare up to 10 existing-file replacements together. Each path must be project-relative and each change is reviewed before writing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = batchPatchInput,
+                                onValueChange = { batchPatchInput = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 4,
+                                maxLines = 8,
+                                label = { Text("JSON array: path + content") },
+                                placeholder = { Text("""[{"path":"src/App.tsx","content":"export default function App() {}"}]""") },
+                                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                            )
+                            Button(
+                                onClick = {
+                                    val root = projectRoot
+                                    if (root == null) {
+                                        status = "Open a project folder first"
+                                    } else if (batchPatchInput.length > 128 * 1024) {
+                                        status = "Batch proposal exceeds the 128 KB input limit"
+                                    } else {
+                                        isPreparingBatch = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching { prepareBatchFilePatches(root, batchPatchInput, context.contentResolver) }
+                                            }
+                                            result.onSuccess { patches ->
+                                                pendingBatchPatches = patches
+                                                pendingBatchReview = true
+                                                status = "Review ${patches.size} proposed file changes"
+                                            }.onFailure { status = "Batch review failed: ${it.message}" }
+                                            isPreparingBatch = false
+                                        }
+                                    }
+                                },
+                                enabled = !isPreparingBatch && batchPatchInput.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (isPreparingBatch) "Preparing batch review…" else "Review multi-file proposal") }
                             Text("Cross-file symbol lookup", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "Search declarations collected from the bounded source scan. Results show the symbol type and the file where it was found.",
@@ -1249,6 +1294,113 @@ fun main() {
             )
         }
 
+        if (pendingBatchReview) {
+            AlertDialog(
+                onDismissRequest = { pendingBatchReview = false },
+                title = { Text("Review multi-file patch · ${pendingBatchPatches.size} files") },
+                text = {
+                    Column(
+                        Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "All targets are existing files. The app will verify every original before writing any replacement. If a later write fails, it will attempt to restore files already written; storage providers do not guarantee atomic multi-file transactions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFFCC80)
+                        )
+                        pendingBatchPatches.forEach { patch ->
+                            val diff = remember(patch.path, patch.original, patch.replacement) {
+                                buildLineDiff(patch.original, patch.replacement)
+                            }
+                            Surface(color = Color(0xFF0D1117), shape = RoundedCornerShape(8.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(patch.path, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color(0xFF80CBC4))
+                                    if (diff == null) {
+                                        Text("Diff unavailable: file exceeds 180 lines.", fontSize = 10.sp)
+                                    } else {
+                                        Text(
+                                            "+${diff.count { it.prefix == "+" }} / -${diff.count { it.prefix == "-" }} lines",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                        diff.take(24).forEach { line ->
+                                            Text(
+                                                line.prefix + " " + line.text,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 9.sp,
+                                                color = if (line.prefix == "+") Color(0xFF81C784) else Color(0xFFFF8A80),
+                                                maxLines = 1
+                                            )
+                                        }
+                                        if (diff.size > 24) Text("… ${diff.size - 24} more changed lines", fontSize = 9.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingBatchReview = false
+                        val root = projectRoot
+                        val approved = pendingBatchPatches
+                        if (root == null || approved.isEmpty()) {
+                            status = "Project folder or batch proposal is unavailable"
+                        } else {
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val resolved = approved.map { patch ->
+                                            val file = findDocumentFile(root, patch.path) ?: error("Target disappeared: ${patch.path}")
+                                            if (!file.isFile) error("Target is not a file: ${patch.path}")
+                                            val current = context.contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+                                                ?: error("Cannot verify: ${patch.path}")
+                                            if (current != patch.original) error("File changed after review: ${patch.path}. Prepare the review again.")
+                                            Triple(file, patch, current)
+                                        }
+                                        val written = mutableListOf<Triple<DocumentFile, BatchFilePatch, String>>()
+                                        try {
+                                            resolved.forEach { (file, patch, original) ->
+                                                context.contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use {
+                                                    it.write(patch.replacement)
+                                                } ?: error("Cannot write: ${patch.path}")
+                                                written.add(Triple(file, patch, original))
+                                            }
+                                        } catch (failure: Throwable) {
+                                            val rollbackErrors = mutableListOf<String>()
+                                            written.asReversed().forEach { (file, patch, original) ->
+                                                runCatching {
+                                                    context.contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use { it.write(original) }
+                                                        ?: error("Rollback stream unavailable")
+                                                }.onFailure { rollbackErrors.add(patch.path) }
+                                            }
+                                            if (rollbackErrors.isNotEmpty()) {
+                                                throw IllegalStateException(
+                                                    "Batch write failed: ${failure.message}. Rollback also failed for: ${rollbackErrors.joinToString()}",
+                                                    failure
+                                                )
+                                            }
+                                            throw IllegalStateException("Batch write failed; earlier writes were rolled back where possible: ${failure.message}", failure)
+                                        }
+                                        resolved.size
+                                    }
+                                }
+                                result.onSuccess { count ->
+                                    status = "Applied ${count} reviewed file replacements"
+                                    projectIndex = null
+                                    contextBundle = ""
+                                    pendingBatchPatches = emptyList()
+                                    batchPatchInput = ""
+                                }.onFailure { status = "Batch not fully applied: ${it.message}" }
+                            }
+                        }
+                    }) { Text("Approve and apply all") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingBatchReview = false }) { Text("Cancel") }
+                }
+            )
+        }
+
         if (pendingCloseId != null) {
             val closing = documents.firstOrNull { it.id == pendingCloseId }
             AlertDialog(
@@ -1472,6 +1624,38 @@ fun main() {
                 }
             )
         }
+    }
+}
+
+private data class BatchFilePatch(
+    val path: String,
+    val replacement: String,
+    val original: String
+)
+
+private fun prepareBatchFilePatches(
+    root: DocumentFile,
+    rawJson: String,
+    resolver: android.content.ContentResolver
+): List<BatchFilePatch> {
+    val array = JSONArray(rawJson)
+    if (array.length() !in 1..10) error("Provide between 1 and 10 file replacements")
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).map { index ->
+        val item = array.optJSONObject(index) ?: error("Entry ${index + 1} must be a JSON object")
+        val path = item.optString("path").trim()
+        if (path.isBlank() || path.startsWith("/") || path.contains('\\') ||
+            path.split("/").any { it.isBlank() || it == "." || it == ".." }
+        ) error("Entry ${index + 1} has an unsafe project-relative path")
+        if (!seen.add(path)) error("Duplicate target path: $path")
+        if (!item.has("content") || item.isNull("content")) error("Entry ${index + 1} is missing string content")
+        val replacement = item.opt("content") as? String ?: error("Content for $path must be a string")
+        if (replacement.length > 64 * 1024) error("Replacement for $path exceeds 64 KB")
+        val file = findDocumentFile(root, path) ?: error("Target file not found: $path")
+        if (!file.isFile) error("Target is not a file: $path")
+        val original = resolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+            ?: error("Cannot read target: $path")
+        BatchFilePatch(path, replacement, original)
     }
 }
 
