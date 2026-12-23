@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="700" viewBox="0 0 1440 700" role="img" aria-labelledby="title desc">
+<title id="title">Pocket Dev Studio AI-assisted change lifecycle</title>
+<desc id="desc">Eight-stage developer-controlled workflow from selecting a project and goal to reviewing context, sending a prompt, inspecting an untrusted proposal, re-reading files, approving, and writing replacements.</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111820"/><stop offset="1" stop-color="#080b0f"/></linearGradient>
+ <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#263039"/></pattern>
+ <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6" fill="none" stroke="#7CFFB2" stroke-width="1.4"/></marker>
+ <style>.mono{font-family:ui-monospace,monospace}.sans{font-family:Arial,Helvetica,sans-serif}.k{font-size:14px;letter-spacing:2.5px;fill:#7CFFB2}.h{font-size:27px;font-weight:700;fill:#F4F7FA}.t{font-size:17px;font-weight:700;fill:#F4F7FA}.b{font-size:13px;fill:#A7B2BD}.n{font-size:13px;fill:#7CFFB2}.card{fill:#111D25;stroke:#40504F;stroke-width:1.4}.gate{fill:#241F16;stroke:#A8894D;stroke-width:1.5}.remote{fill:#171E2A;stroke:#6575A0;stroke-width:1.5}.a{fill:none;stroke:#7CFFB2;stroke-width:2;marker-end:url(#arr)}</style>
+</defs>
+<rect width="1440" height="700" rx="24" fill="url(#bg)"/><rect width="1440" height="700" rx="24" fill="url(#grid)" opacity=".8"/>
+<text x="60" y="62" class="mono k">POCKET DEV STUDIO / CONTROL FLOW 02</text><text x="60" y="108" class="sans h">AI may propose. The developer decides.</text>
+<text x="60" y="139" class="sans b">The documented workflow keeps context sharing and file modification behind explicit review.</text>
+<!-- first row -->
+<rect x="60" y="190" width="290" height="128" rx="13" class="card"/><text x="84" y="222" class="mono n">01 / SELECT</text><text x="84" y="257" class="sans t">Choose project + goal</text><text x="84" y="285" class="sans b">Developer selects the work</text>
+<path d="M350 254H390" class="a"/>
+<rect x="400" y="190" width="290" height="128" rx="13" class="card"/><text x="424" y="222" class="mono n">02 / INSPECT</text><text x="424" y="257" class="sans t">Build bounded context</text><text x="424" y="285" class="sans b">Local scan · selected source paths</text>
+<path d="M690 254H730" class="a"/>
+<rect x="740" y="190" width="290" height="128" rx="13" class="card"/><text x="764" y="222" class="mono n">03 / COMPOSE</text><text x="764" y="257" class="sans t">Review and edit prompt</text><text x="764" y="285" class="sans b">Context stays local until sent</text>
+<path d="M1030 254H1070" class="a"/>
+<rect x="1080" y="190" width="300" height="128" rx="13" class="remote"/><text x="1104" y="222" class="mono n">04 / EXPLICIT SEND</text><text x="1104" y="257" class="sans t">Configured AI provider</text><text x="1104" y="285" class="sans b">External transmission occurs here</text>
+<!-- down and second row right to left -->
+<path d="M1230 318V390" class="a"/>
+<rect x="1080" y="400" width="300" height="128" rx="13" class="gate"/><text x="1104" y="432" class="mono n">05 / UNTRUSTED</text><text x="1104" y="467" class="sans t">Inspect proposed changes</text><text x="1104" y="495" class="sans b">Model output is not applied directly</text>
+<path d="M1080 464H1040" class="a"/>
+<rect x="740" y="400" width="290" height="128" rx="13" class="card"/><text x="764" y="432" class="mono n">06 / REVALIDATE</text><text x="764" y="467" class="sans t">Re-read target originals</text><text x="764" y="495" class="sans b">Detect stale or changed files</text>
+<path d="M740 464H700" class="a"/>
+<rect x="400" y="400" width="290" height="128" rx="13" class="gate"/><text x="424" y="432" class="mono n">07 / APPROVAL GATE</text><text x="424" y="467" class="sans t">Developer approves diff</text><text x="424" y="495" class="sans b">Explicit approval before writing</text>
+<path d="M400 464H360" class="a"/>
+<rect x="60" y="400" width="290" height="128" rx="13" class="card"/><text x="84" y="432" class="mono n">08 / WRITE</text><text x="84" y="467" class="sans t">Apply approved replacements</text><text x="84" y="495" class="sans b">Sequential writes · best-effort rollback</text>
+<rect x="60" y="570" width="1320" height="72" rx="12" fill="#101A20" stroke="#34434B"/>
+<text x="88" y="599" class="mono n">IMPORTANT LIMITS</text><text x="88" y="623" class="sans b">Multi-file writes are not atomic · provider output is untrusted · inspect secrets before sending · storage providers may behave differently</text>
+</svg>
