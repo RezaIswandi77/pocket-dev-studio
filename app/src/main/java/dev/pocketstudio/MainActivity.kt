@@ -1150,6 +1150,40 @@ fun main() {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text("Target: $patchTargetPath", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        val lineDiff = remember(patchOriginal, patchReplacement) {
+                            buildLineDiff(patchOriginal, patchReplacement)
+                        }
+                        val removedLines = lineDiff?.count { it.prefix == "-" } ?: 0
+                        val addedLines = lineDiff?.count { it.prefix == "+" } ?: 0
+                        Text("LINE DIFF · -$removedLines / +$addedLines", style = MaterialTheme.typography.labelMedium)
+                        if (lineDiff == null) {
+                            Text(
+                                "Line diff is limited to 180 lines per version to keep this phone responsive. Compare the bounded before/after previews below.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else if (lineDiff.isEmpty()) {
+                            Text("No line-level changes detected.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Surface(color = Color(0xFF0D1117), shape = RoundedCornerShape(8.dp)) {
+                                Column(
+                                    Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    lineDiff.forEach { line ->
+                                        Text(
+                                            line.prefix + " " + line.text,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            color = if (line.prefix == "+") Color(0xFF81C784) else Color(0xFFFF8A80)
+                                        )
+                                    }
+                                    if (lineDiff.size == 240) {
+                                        Text("Diff display capped at 240 changed lines.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
                         Text("CURRENT FILE · ${patchOriginal.length} characters", style = MaterialTheme.typography.labelMedium)
                         Surface(color = Color(0xFF0D1117), shape = RoundedCornerShape(8.dp)) {
                             Text(
@@ -1439,6 +1473,38 @@ fun main() {
             )
         }
     }
+}
+
+private data class DiffLine(val prefix: String, val text: String)
+
+private fun buildLineDiff(before: String, after: String): List<DiffLine>? {
+    val oldLines = before.split("\\n")
+    val newLines = after.split("\\n")
+    // Bound the quadratic LCS calculation so reviewing large files stays responsive.
+    if (oldLines.size > 180 || newLines.size > 180) return null
+    val lcs = Array(oldLines.size + 1) { IntArray(newLines.size + 1) }
+    for (i in oldLines.lastIndex downTo 0) {
+        for (j in newLines.lastIndex downTo 0) {
+            lcs[i][j] = if (oldLines[i] == newLines[j]) {
+                1 + lcs[i + 1][j + 1]
+            } else {
+                maxOf(lcs[i + 1][j], lcs[i][j + 1])
+            }
+        }
+    }
+    val result = mutableListOf<DiffLine>()
+    var i = 0
+    var j = 0
+    while (i < oldLines.size && j < newLines.size && result.size < 240) {
+        when {
+            oldLines[i] == newLines[j] -> { i++; j++ }
+            lcs[i + 1][j] >= lcs[i][j + 1] -> result.add(DiffLine("-", oldLines[i++].take(240)))
+            else -> result.add(DiffLine("+", newLines[j++].take(240)))
+        }
+    }
+    while (i < oldLines.size && result.size < 240) result.add(DiffLine("-", oldLines[i++].take(240)))
+    while (j < newLines.size && result.size < 240) result.add(DiffLine("+", newLines[j++].take(240)))
+    return result
 }
 
 private fun buildContextBundle(
