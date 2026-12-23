@@ -265,6 +265,8 @@ Built by **Reza Iswandi**.
 
 ## 📚 Project documentation
 
-- [Architecture overview](docs/ARCHITECTURE.md)
+- [Engineering guide](docs/ENGINEERING_GUIDE.md) — feature maturity, trust boundaries, testing strategy, and quality gates.
+- [Architecture overview](docs/ARCHITECTURE.md) — system boundaries, data flow, and current source organization.
+- [Architecture decisions](docs/decisions/) — documented trade-offs and incremental refactoring rules.
 - [Contributing guidelines](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
