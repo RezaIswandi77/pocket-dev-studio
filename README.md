@@ -227,3 +227,9 @@ Built by **Reza Iswandi**.
 <p align="center">
   <sub>Inspect locally. Ask deliberately. Review every change.</sub>
 </p>
+
+## 📚 Project documentation
+
+- [Architecture overview](docs/ARCHITECTURE.md)
+- [Contributing guidelines](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
