@@ -18,6 +18,8 @@
 
 <p align="center">
   <a href="#-the-idea">The idea</a> ·
+  <a href="#-visual-system-map">System map</a> ·
+  <a href="#-ai-change-lifecycle">AI workflow</a> ·
   <a href="#-what-it-can-do">Capabilities</a> ·
   <a href="#-guardrails">Safety model</a> ·
   <a href="#-setup">Setup</a> ·
@@ -31,6 +33,30 @@
 
 - [ADR 0001 — Bounded Context and Human-Approved File Changes](docs/decisions/0001-bounded-context-and-reviewed-execution.md) — why project inspection is bounded, AI transmission is explicit, file changes require review, and Termux commands require confirmation.
 - [Architecture Notes](docs/ARCHITECTURE.md) — system boundaries, data flow, constraints, and verification priorities.
+
+
+
+## ⌬ Visual system map
+
+These diagrams describe the **currently documented architecture and control boundaries**. They are engineering maps, not screenshots or claims of production readiness.
+
+<p align="center">
+  <a href="assets/system-architecture.svg">
+    <img src="assets/system-architecture.svg" alt="Pocket Dev Studio system architecture: Android workspace, local inspection and context workflows, optional remote AI provider, reviewed file changes, and Termux command bridge" width="100%" />
+  </a>
+</p>
+
+The system is organized around a local Android workspace. Project inspection, task planning, and context composition happen locally; an external AI provider is contacted only after an explicit send action. Proposed changes return through a review gate before approved file replacements.
+
+## ⌘ AI change lifecycle
+
+<p align="center">
+  <a href="assets/ai-change-lifecycle.svg">
+    <img src="assets/ai-change-lifecycle.svg" alt="Eight-stage developer-controlled AI workflow from project selection through bounded context, explicit provider send, proposal review, stale-file check, approval, and file writes" width="100%" />
+  </a>
+</p>
+
+The key distinction is between **AI assistance** and **authority to modify a project**. The provider can return proposed content; the developer retains the decision to approve file changes. Multi-file writes remain sequential with best-effort rollback, not an atomic transaction.
 
 ## ⌬ The idea
 
