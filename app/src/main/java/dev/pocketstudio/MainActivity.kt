@@ -742,6 +742,38 @@ fun main() {
                                 )
                             }
                         }
+                        if (terminalOutput.isNotBlank() || terminalStderr.isNotBlank() || terminalInternalError.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val stdout = terminalOutput.takeLast(10000)
+                                    val stderr = terminalStderr.takeLast(10000)
+                                    val internal = terminalInternalError.take(2000)
+                                    agentRequestPrompt = """
+You are a senior software debugging engineer. Analyze this terminal execution result.
+Do not assume the command or environment is correct. Separate observed facts from hypotheses.
+Identify the most likely root cause, explain the evidence, and give a minimal verification step.
+If a code change is justified, propose complete replacements ONLY for existing project files using a JSON array:
+[{"path":"project/relative/path","content":"complete file content"}]
+If evidence is insufficient, ask for the exact missing information instead of inventing a patch.
+Never claim a command was run or a fix was tested. Do not include Markdown fences around JSON.
+
+Command: $terminalCommand
+Working directory: $terminalWorkdir
+Exit code: ${terminalExitCode ?: "not reported"}
+Termux internal error: ${internal.ifBlank { "none" }}
+
+STDOUT (last 10 KB):
+$stdout
+
+STDERR (last 10 KB):
+$stderr
+""".trim()
+                                    activeTab = "Local AI"
+                                    status = "Diagnostic prompt prepared locally; review before sending"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Analyze last terminal result with AI") }
+                        }
                         HorizontalDivider()
                         Text("First-time setup", style = MaterialTheme.typography.titleSmall)
                         Text("1. Install Termux from a trusted source and open it once.")
@@ -979,7 +1011,7 @@ fun main() {
                                 enabled = contextTargetPath.isNotBlank() && !isBuildingContext,
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (isBuildingContext) "Reading source files…" else "Build source context") }
-                            if (contextBundle.isNotBlank()) {
+                            if (contextBundle.isNotBlank() || agentRequestPrompt.isNotBlank()) {
                                 Text("AI request composer", style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     "Combine the reviewed task plan and bounded source context into a portable prompt for an AI model. This does not send data anywhere.",
