@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" role="img" aria-labelledby="title desc">
+<title id="title">Pocket Dev Studio</title>
+<desc id="desc">Dark graphite mobile engineering workspace banner with mint green technical accents.</desc>
+<defs>
+ <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#263039" stroke-width="1"/></pattern>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111820"/><stop offset="1" stop-color="#080b0f"/></linearGradient>
+</defs>
+<rect width="1200" height="280" rx="18" fill="url(#bg)"/><rect width="1200" height="280" rx="18" fill="url(#grid)"/>
+<rect x="70" y="48" width="5" height="176" rx="2" fill="#7CFFB2"/>
+<text x="100" y="92" fill="#7CFFB2" font-family="ui-monospace,monospace" font-size="14" letter-spacing="4">ANDROID ENGINEERING / MOBILE WORKSPACE</text>
+<text x="98" y="151" fill="#F4F7FA" font-family="Arial,Helvetica,sans-serif" font-size="43" font-weight="700">POCKET DEV STUDIO</text>
+<text x="101" y="190" fill="#A7B2BD" font-family="Arial,Helvetica,sans-serif" font-size="18" letter-spacing="1">LOCAL-FIRST INSPECTION  ·  REVIEWED AI  ·  EXPLICIT EXECUTION</text>
+<g transform="translate(940 54)" fill="none" stroke="#7CFFB2" stroke-width="2">
+ <rect x="15" y="0" width="112" height="176" rx="14"/>
+ <path d="M49 13h44M57 161h28"/>
+ <path d="M34 45h74M34 65h52M34 85h66M34 105h42M34 125h60" opacity=".7"/>
+ <circle cx="94" cy="105" r="5" fill="#7CFFB2"/>
+</g>
+<path d="M0 238H1200" stroke="#263039"/><text x="100" y="263" fill="#71808D" font-family="ui-monospace,monospace" font-size="12" letter-spacing="2">BUILD WITH CONSTRAINTS. KEEP THE DEVELOPER IN CONTROL.</text>
+</svg>
