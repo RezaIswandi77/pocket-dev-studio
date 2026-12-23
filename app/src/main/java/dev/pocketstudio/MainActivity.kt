@@ -149,6 +149,7 @@ fun main() {
     var isPreparingBatch by remember { mutableStateOf(false) }
     var agentTaskGoal by remember { mutableStateOf("") }
     var agentTaskPlan by remember { mutableStateOf<AgentTaskPlan?>(null) }
+    var agentRequestPrompt by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
@@ -971,6 +972,44 @@ fun main() {
                                 enabled = contextTargetPath.isNotBlank() && !isBuildingContext,
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (isBuildingContext) "Reading source files…" else "Build source context") }
+                            if (contextBundle.isNotBlank()) {
+                                Text("AI request composer", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Combine the reviewed task plan and bounded source context into a portable prompt for an AI model. This does not send data anywhere.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = {
+                                        val plan = agentTaskPlan
+                                        if (plan == null) {
+                                            status = "Create a task plan before composing an AI request"
+                                        } else {
+                                            agentRequestPrompt = buildAgentRequestPrompt(plan, contextBundle)
+                                            status = "AI request prompt composed locally"
+                                        }
+                                    },
+                                    enabled = agentTaskPlan != null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Compose AI request") }
+                                if (agentRequestPrompt.isNotBlank()) {
+                                    OutlinedTextField(
+                                        value = agentRequestPrompt,
+                                        onValueChange = { agentRequestPrompt = it },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp),
+                                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp),
+                                        label = { Text("Reviewable AI prompt") }
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Pocket Dev Studio AI request", agentRequestPrompt))
+                                            status = "Prompt copied. Paste it into your chosen AI service."
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Copy prompt") }
+                                }
+                            }
                             if (contextBundle.isNotBlank()) {
                                 Text("Source context bundle · bounded to 8 files / 32 KB", style = MaterialTheme.typography.labelMedium)
                                 OutlinedTextField(
@@ -1812,6 +1851,34 @@ private data class AgentTaskPlan(
     val steps: List<AgentTaskStep>,
     val candidatePaths: List<String>
 )
+
+private fun buildAgentRequestPrompt(plan: AgentTaskPlan, contextBundle: String): String = buildString {
+    appendLine("You are a careful software engineering assistant working on an existing project.")
+    appendLine("TASK")
+    appendLine(plan.goal)
+    appendLine()
+    appendLine("LOCAL PLAN (heuristic suggestions; verify independently)")
+    plan.steps.forEachIndexed { index, step ->
+        appendLine("${index + 1}. ${step.title}: ${step.detail}")
+    }
+    appendLine()
+    appendLine("CANDIDATE FILES")
+    if (plan.candidatePaths.isEmpty()) appendLine("No confident candidates were identified.")
+    else plan.candidatePaths.forEach { appendLine("- $it") }
+    appendLine()
+    appendLine("REQUIRED BEHAVIOR")
+    appendLine("- Inspect the supplied context before proposing changes.")
+    appendLine("- Do not assume files or APIs that are not shown.")
+    appendLine("- Explain assumptions, risks, missing context, and verification steps.")
+    appendLine("- Prefer the smallest safe change; preserve existing project conventions.")
+    appendLine("- Do not claim tests were run.")
+    appendLine("- Return a JSON array only when proposing file replacements. Each item must have exactly: path (project-relative string), replacement (complete file content string).")
+    appendLine("- Only propose replacements for existing files. Do not include markdown fences around JSON.")
+    appendLine("- If context is insufficient, ask for specific additional files instead of guessing.")
+    appendLine()
+    appendLine("PROJECT SOURCE CONTEXT")
+    appendLine(contextBundle)
+}.take(48_000)
 
 private fun buildAgentTaskPlan(goal: String, index: ProjectIndex): AgentTaskPlan {
     val stopWords = setOf("the", "and", "for", "with", "from", "into", "this", "that", "buat", "untuk", "dengan", "yang", "dan", "pada", "dari", "agar", "bisa", "add", "fix", "make")
