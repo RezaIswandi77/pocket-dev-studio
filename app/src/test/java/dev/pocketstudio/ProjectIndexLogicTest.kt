@@ -45,7 +45,7 @@ class ProjectIndexLogicTest {
         val symbols = buildSymbolLookup(sources)
         assertEquals(listOf("alpha", "Beta", "Zebra", "Zebra"), symbols.map { it.name })
         assertEquals(listOf("fun", "interface", "class", "class"), symbols.map { it.kind })
-        assertEquals(listOf("z/Second.kt", "a/First.kt"), symbols.filter { it.name == "Zebra" }.map { it.path })
+        assertEquals(listOf("a/First.kt", "z/Second.kt"), symbols.filter { it.name == "Zebra" }.map { it.path })
     }
 
     @Test
