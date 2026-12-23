@@ -1662,8 +1662,8 @@ private fun prepareBatchFilePatches(
 private data class DiffLine(val prefix: String, val text: String)
 
 private fun buildLineDiff(before: String, after: String): List<DiffLine>? {
-    val oldLines = before.split("\\n")
-    val newLines = after.split("\\n")
+    val oldLines = before.split("\n")
+    val newLines = after.split("\n")
     // Bound the quadratic LCS calculation so reviewing large files stays responsive.
     if (oldLines.size > 180 || newLines.size > 180) return null
     val lcs = Array(oldLines.size + 1) { IntArray(newLines.size + 1) }
