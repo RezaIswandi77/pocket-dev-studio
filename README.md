@@ -27,6 +27,8 @@ Implemented in the current source:
 - AI Request Composer: combines the reviewed local task plan with the bounded source context into an editable, copyable prompt. It remains fully local and does not call an AI provider or transmit project data. The prompt asks the model to verify assumptions and return a JSON array of complete replacements for existing project-relative files; the resulting JSON can be reviewed through the existing multi-file patch proposal workflow. The user is responsible for choosing a trusted AI service and deciding what source code to share.
 - Local Agent Task Planner: after scanning a project, enter a development goal to generate a bounded, local heuristic plan with acceptance-criteria, source-inspection, dependency-risk, proposal, review, and verification steps. It ranks up to 6 source paths using goal-term matches against paths, declarations, and imports, then adds directly connected import neighbors up to 8 candidates. Candidate selection is a lightweight heuristic, not an AI model or compiler-grade analysis; it can miss indirect dependencies, dynamic imports, generated code, and framework conventions. The planner is read-only: it does not call a model, edit files, or execute terminal commands. A candidate can be sent to the existing context builder for manual inspection.
 - Multi-file patch proposal workflow: paste a JSON array containing 1–10 `{ "path": "src/File.kt", "content": "complete replacement text" }` entries. The app rejects unsafe paths, duplicate targets, missing files, and replacements larger than 64 KB each; it reads and previews every original file and shows bounded per-file line changes before approval. Before writing, all targets are re-read and compared with their reviewed originals. Writes happen sequentially; if a later write fails, the app attempts best-effort rollback of files already written. Android storage providers do not guarantee atomic multi-file transactions, so this is guarded batch replacement rather than a fully transactional patch system.
+
+- OpenAI-compatible provider connection: configure an HTTPS API base URL and model ID, then explicitly send the editable AI request prompt. The API key is encrypted with Android Keystore (AES-GCM) and ciphertext/IV are stored in app-private preferences; the key is not displayed after saving. Provider calls run off the UI thread with connection/read timeouts. AI output is treated as untrusted text and placed into the existing multi-file proposal editor; it is never applied automatically. The user must inspect the response and run the existing guarded patch review before any file is changed. Sending a prompt transmits its included source context to the configured provider, so review and remove secrets before sending. This initial integration targets OpenAI-compatible /chat/completions APIs over HTTPS; provider-specific authentication or response formats may not be compatible.
 - Optional Termux RUN_COMMAND bridge: manually entered commands require a review/confirmation dialog; foreground session transcript and exit code are returned to the app after the Termux session finishes. Includes quick-command shortcuts for common shell, Git, and npm tasks; shortcuts only populate the command field and never execute automatically.
 
 Limitations to be aware of:
@@ -61,8 +63,9 @@ The target class is Android phones with about 4 GB RAM and limited free storage.
 2. Add a safe, explicit Termux integration.
 3. Add Git status, diff, commit and push workflows.
 4. Improve import resolution and add dependency-aware file selection for AI tasks.
-5. Expand reviewed patch workflows toward multi-file proposals and project-aware explanations.
-6. Benchmark lightweight quantized on-device models.
+5. Connect an explicit OpenAI-compatible provider and route responses through human-reviewed patch proposals.
+6. Add stronger response validation, cancellation, and provider compatibility tests.
+7. Benchmark lightweight quantized on-device models.
 
 ## Git workflow controls
 
