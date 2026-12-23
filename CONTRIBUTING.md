@@ -30,6 +30,10 @@ This repository is maintained as an actively evolving engineering project. Contr
 
 Include the exact commands you ran and their results in your pull request. If a check cannot be run, state why rather than implying it passed.
 
+### Physical-device evidence
+
+When a change affects Android platform behavior, record the test environment and observed results in the [Device Validation Record](./docs/DEVICE_VALIDATION.md). Mark scenarios as **Not tested** when they were not executed; do not infer device compatibility from CI results or emulator-only checks. Include the device model, Android version, relevant storage provider, and app commit so another developer can understand the scope of the evidence.
+
 ## Pull request checklist
 
 - [ ] The change has a clear purpose and bounded scope.
@@ -38,6 +42,7 @@ Include the exact commands you ran and their results in your pull request. If a 
 - [ ] No secrets, personal data, or generated build artifacts were added.
 - [ ] Security and compatibility implications were considered.
 - [ ] Known limitations and follow-up work are disclosed.
+- [ ] Physical-device results are recorded when Android platform behavior is affected, or the untested status is stated explicitly.
 
 ## Reporting a problem
 
