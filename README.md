@@ -1,6 +1,10 @@
 # ⌬ Pocket Dev Studio
 
 <p align="center">
+  <img src="assets/pocket-dev-studio-header.svg" alt="Pocket Dev Studio — Android engineering workspace" width="100%" />
+</p>
+
+<p align="center">
   <strong>A development workspace that fits in your pocket.</strong><br/>
   An offline-first, native Android coding environment for constrained devices — with a guarded path from source inspection to AI-assisted changes.
 </p>
@@ -22,6 +26,11 @@
 </p>
 
 ---
+
+## Engineering decisions
+
+- [ADR 0001 — Bounded Context and Human-Approved File Changes](docs/decisions/0001-bounded-context-and-reviewed-execution.md) — why project inspection is bounded, AI transmission is explicit, file changes require review, and Termux commands require confirmation.
+- [Architecture Notes](docs/ARCHITECTURE.md) — system boundaries, data flow, constraints, and verification priorities.
 
 ## ⌬ The idea
 
