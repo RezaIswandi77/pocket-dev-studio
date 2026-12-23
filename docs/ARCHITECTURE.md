@@ -31,6 +31,17 @@ flowchart TD
     UI --> GIT
 ```
 
+## Current source organization
+
+The application is currently a single Gradle module (`:app`). The following logic has already been extracted from the main activity:
+
+- `ProjectIndexLogic.kt`: import relationship and symbol lookup helpers.
+- `ProjectWorkflowLogic.kt`: heuristic task planning and verification-command suggestions.
+- `SourceDiff.kt`: bounded line-diff calculation.
+- `TermuxResultService.kt`: Android service receiving Termux results.
+
+The Compose workspace and several application/platform responsibilities still reside in `MainActivity.kt`. The intended incremental package boundaries and migration rules are recorded in [ADR 0002](./decisions/0002-incremental-architecture-boundaries.md). Target package names in that decision are a migration plan, not a description of packages already implemented.
+
 ## Core boundaries
 
 | Component | Runs where | Responsibility |

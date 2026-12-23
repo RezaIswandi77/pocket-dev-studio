@@ -22,7 +22,11 @@ This repository is maintained as an actively evolving engineering project. Contr
 
 ## Validation
 
-- Use JDK 17 and the Android SDK platform configured by the project.\n- Run `gradle --no-daemon assembleDebug` to validate the debug build.\n- Run available unit tests with `gradle --no-daemon test`.\n- Verify storage-provider and Termux behavior on a device when the change touches those integrations.
+- Use JDK 17 and the Android SDK platform configured by the project.
+- Run `gradle --no-daemon testDebugUnitTest` for JVM unit tests.
+- Run `gradle --no-daemon assembleDebug` to validate the debug build.
+- Review Android Lint findings before merging Android-facing changes.
+- Verify storage-provider and Termux behavior on a device when the change touches those integrations.
 
 Include the exact commands you ran and their results in your pull request. If a check cannot be run, state why rather than implying it passed.
 
