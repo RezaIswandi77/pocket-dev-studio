@@ -112,6 +112,8 @@ The single-file workflow similarly previews the current and proposed content, re
 
 The optional Termux integration supports manually reviewed commands and returns the foreground session transcript and exit code.
 
+The Terminal tab also includes a project-aware verification planner. After scanning the project in Local AI, it can suggest commands from detected manifests and declared package scripts (for example, Gradle tests/builds, npm scripts, Maven, Cargo, Python, or Flutter checks). Suggestions are heuristic, limited to detected configuration, and only populate the command editor. The developer must inspect the command, working directory, prerequisites, and confirmation dialog before execution.
+
 - Commands require a review/confirmation dialog.
 - Quick-command shortcuts populate the command field; they do not execute automatically.
 - The working directory is configurable as an absolute Termux path.
@@ -210,6 +212,7 @@ The project is evolving toward a practical mobile development environment:
 - [x] Optional OpenAI-compatible provider connection
 - [x] Guarded Termux command bridge
 - [x] Reviewed Git workflow controls
+- [x] Project-aware verification command suggestions (manual review and execution)
 - [ ] Improve editor navigation, ergonomics, and project-wide search
 - [ ] Strengthen provider compatibility, response validation, and cancellation
 - [ ] Add broader automated tests for storage, patch review, and terminal workflows
