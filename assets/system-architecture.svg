@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="920" viewBox="0 0 1440 920" role="img" aria-labelledby="title desc">
+<title id="title">Pocket Dev Studio system architecture</title>
+<desc id="desc">Architecture map of the Android application, local bounded workflows, optional remote AI provider, reviewed file changes, and separately confirmed Termux commands.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111820"/><stop offset="1" stop-color="#080b0f"/></linearGradient>
+  <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#263039" stroke-width="1"/></pattern>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0L9 3L0 6" fill="none" stroke="#7CFFB2" stroke-width="1.4"/></marker>
+  <style>
+    .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.sans{font-family:Arial,Helvetica,sans-serif}
+    .kicker{font-size:15px;letter-spacing:3px;fill:#7CFFB2}.heading{font-size:28px;font-weight:700;fill:#F4F7FA}
+    .sub{font-size:16px;fill:#A7B2BD}.node{fill:#111D25;stroke:#40504F;stroke-width:1.5}
+    .local{fill:#11231F;stroke:#43846A;stroke-width:1.5}.external{fill:#171E2A;stroke:#6575A0;stroke-width:1.5}
+    .warning{fill:#241F16;stroke:#A8894D;stroke-width:1.5}.title{font-size:18px;font-weight:700;fill:#F4F7FA}
+    .body{font-size:14px;fill:#A7B2BD}.tag{font-size:12px;letter-spacing:1.5px;fill:#7CFFB2}
+    .line{fill:none;stroke:#7CFFB2;stroke-width:2;marker-end:url(#arrow)}.dash{stroke-dasharray:7 7}
+  </style>
+</defs>
+<rect width="1440" height="920" rx="24" fill="url(#bg)"/><rect width="1440" height="920" rx="24" fill="url(#grid)" opacity=".8"/>
+<text x="64" y="66" class="mono kicker">POCKET DEV STUDIO / SYSTEM MAP 01</text>
+<text x="64" y="116" class="sans heading">A local-first workspace with deliberate external boundaries</text>
+<text x="64" y="148" class="sans sub">Current documented architecture · single Android Gradle module · optional integrations</text>
+<rect x="64" y="190" width="1312" height="470" rx="18" fill="#0D141A" stroke="#34434B" stroke-width="1.5"/>
+<text x="92" y="226" class="mono tag">ANDROID APPLICATION / LOCAL PROCESS</text>
+<rect x="96" y="260" width="1248" height="78" rx="12" class="node"/>
+<text x="124" y="292" class="sans title">Jetpack Compose workspace</text><text x="124" y="317" class="sans body">Navigation · editor · explicit user actions · terminal and AI workspaces</text>
+<path d="M720 338V374" class="line"/>
+<rect x="96" y="380" width="270" height="112" rx="12" class="local"/>
+<text x="120" y="414" class="mono tag">01 / LOCAL FILES</text><text x="120" y="447" class="sans title">Editor + SAF</text><text x="120" y="472" class="sans body">Tabs · drafts · file operations</text>
+<rect x="390" y="380" width="270" height="112" rx="12" class="local"/>
+<text x="414" y="414" class="mono tag">02 / INSPECTION</text><text x="414" y="447" class="sans title">Bounded project index</text><text x="414" y="472" class="sans body">Manifests · symbols · imports</text>
+<rect x="684" y="380" width="270" height="112" rx="12" class="local"/>
+<text x="708" y="414" class="mono tag">03 / CONTEXT</text><text x="708" y="447" class="sans title">Read-only context builder</text><text x="708" y="472" class="sans body">Target + direct import neighbors</text>
+<rect x="978" y="380" width="338" height="112" rx="12" class="local"/>
+<text x="1002" y="414" class="mono tag">04 / PLANNING</text><text x="1002" y="447" class="sans title">Heuristic task planner</text><text x="1002" y="472" class="sans body">Ranks paths · not an autonomous agent</text>
+<path d="M525 492V526H819V550" class="line"/><path d="M819 492V550" class="line"/><path d="M1147 492V526H819" class="line"/>
+<rect x="514" y="556" width="610" height="78" rx="12" class="node"/>
+<text x="542" y="588" class="sans title">Editable AI request composer</text><text x="542" y="613" class="sans body">Combines task plan and bounded context · no transmission until explicit send</text>
+<path d="M819 634V694H300V738" class="line"/>
+<path d="M819 694H720V738" class="line"/>
+<path d="M819 694H1150V738" class="line"/>
+<rect x="64" y="738" width="430" height="126" rx="14" class="external"/>
+<text x="92" y="774" class="mono tag">OPTIONAL / REMOTE</text><text x="92" y="808" class="sans title">Configured HTTPS AI provider</text><text x="92" y="835" class="sans body">Receives prompt and selected source context</text>
+<rect x="520" y="738" width="400" height="126" rx="14" class="warning"/>
+<text x="548" y="774" class="mono tag">REVIEW GATE</text><text x="548" y="808" class="sans title">Untrusted proposal → diff review</text><text x="548" y="835" class="sans body">Re-read originals · explicit approval · guarded writes</text>
+<rect x="946" y="738" width="430" height="126" rx="14" class="external"/>
+<text x="974" y="774" class="mono tag">OPTIONAL / SEPARATE APP</text><text x="974" y="808" class="sans title">Termux + reviewed commands</text><text x="974" y="835" class="sans body">Command preparation · user confirmation · result capture</text>
+<text x="64" y="895" class="mono" font-size="12" fill="#71808D">BOUNDARIES ARE INTENTIONAL · MODEL OUTPUT IS NOT EXECUTION AUTHORITY · FILE WRITES ARE NOT ATOMIC TRANSACTIONS</text>
+</svg>
