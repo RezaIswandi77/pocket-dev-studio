@@ -7,10 +7,13 @@ internal fun buildImportRelationships(sources: List<SourceSummary>, sourcePaths:
     val edges = mutableListOf<ImportEdge>()
     sources.forEach { source ->
         source.imports.forEach { raw ->
-            val target = raw.substringAfter(" from ", "")
-                .ifBlank { if (raw.startsWith("from ")) raw.substringAfter("from ").substringBefore(" import ") else "" }
-                .ifBlank { raw.substringAfter("require(", "").substringBefore(")").trim().trim('"', '\'') }
-                .trim().trim('"', '\'')
+            val target = when {
+                raw.contains(" from ") -> raw.substringAfter(" from ").substringBefore(';').trim()
+                raw.startsWith("from ") -> raw.substringAfter("from ").substringBefore(" import ").substringBefore(';').trim()
+                raw.contains("require(") -> raw.substringAfter("require(").substringBefore(")").trim()
+                raw.startsWith("import ") -> raw.substringAfter("import ").substringBefore(';').trim()
+                else -> ""
+            }.trim().trim('"', '\'')
             if (target.isBlank() || (!target.startsWith(".") && !raw.startsWith("from "))) return@forEach
             val parent = source.path.substringBeforeLast('/', "")
             val segments = (parent.split('/') + target.split('/')).toMutableList()
@@ -56,4 +59,3 @@ internal fun buildSymbolLookup(sources: List<SourceSummary>): List<SymbolEntry> 
     }.distinctBy { Triple(it.name, it.kind, it.path) }
         .sortedWith(compareBy<SymbolEntry> { it.name.lowercase() }.thenBy { it.path.lowercase() })
 }
-
