@@ -1034,7 +1034,7 @@ fun main() {
                                         OutlinedButton(
                                             onClick = {
                                                 runCatching {
-                                                    require(aiEndpoint.startsWith("https://") || aiEndpoint.startsWith("http://")) { "Endpoint harus berupa URL HTTP(S)" }
+                                                    require(aiEndpoint.startsWith("https://")) { "Endpoint provider harus menggunakan HTTPS" }
                                                     require(aiModel.isNotBlank()) { "Model ID wajib diisi" }
                                                     providerPrefs.edit().putString("endpoint", aiEndpoint.trim()).putString("model", aiModel.trim()).apply()
                                                     if (aiApiKey.isNotBlank()) {
@@ -1054,8 +1054,8 @@ fun main() {
                                                 val model = aiModel.trim()
                                                 if (key.isBlank() || model.isBlank() || agentRequestPrompt.isBlank()) {
                                                     status = "Isi model dan API key, lalu compose prompt"
-                                                } else if (!(endpoint.startsWith("https://") || endpoint.startsWith("http://"))) {
-                                                    status = "API base URL tidak valid"
+                                                } else if (!endpoint.startsWith("https://")) {
+                                                    status = "API base URL harus menggunakan HTTPS"
                                                 } else {
                                                     isCallingAi = true
                                                     aiResponse = ""
@@ -2273,6 +2273,7 @@ private fun loadApiKey(context: android.content.Context): String? = runCatching 
 
 private fun callOpenAiCompatible(baseUrl: String, model: String, apiKey: String, prompt: String): String {
     require(prompt.length <= 48 * 1024) { "Prompt melebihi batas 48 KB" }
+    require(baseUrl.startsWith("https://")) { "Provider endpoint must use HTTPS" }
     val base = baseUrl.trim().trimEnd('/')
     val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
     val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
@@ -2292,7 +2293,16 @@ private fun callOpenAiCompatible(baseUrl: String, model: String, apiKey: String,
         connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty().take(128 * 1024)
+        val body = stream?.bufferedReader()?.use { reader ->
+            val output = StringBuilder()
+            val buffer = CharArray(4096)
+            while (output.length < 128 * 1024) {
+                val count = reader.read(buffer, 0, minOf(buffer.size, 128 * 1024 - output.length))
+                if (count <= 0) break
+                output.append(buffer, 0, count)
+            }
+            output.toString()
+        }.orEmpty()
         if (code !in 200..299) {
             val detail = runCatching { JSONObject(body).optString("error", body) }.getOrDefault(body)
             error("HTTP $code: ${detail.take(500)}")
