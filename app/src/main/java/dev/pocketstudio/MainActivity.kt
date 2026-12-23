@@ -56,8 +56,6 @@ private data class EditorDocument(
 )
 
 private data class ManifestInfo(val path: String, val summary: List<String>)
-private data class SourceSummary(val path: String, val imports: List<String>, val declarations: List<String>)
-private data class ImportEdge(val fromPath: String, val toPath: String, val importText: String)
 private data class ProjectIndex(
     val files: List<String>,
     val extensionCounts: Map<String, Int>,
@@ -2250,60 +2248,6 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
     }
     val importEdges = buildImportRelationships(sourceContexts, sourceCandidates)
     return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, importEdges, truncated)
-}
-
-private fun buildImportRelationships(sources: List<SourceSummary>, sourcePaths: List<String>): List<ImportEdge> {
-    val edges = mutableListOf<ImportEdge>()
-    sources.forEach { source ->
-        source.imports.forEach { raw ->
-            val target = raw.substringAfter(" from ", "")
-                .ifBlank { if (raw.startsWith("from ")) raw.substringAfter("from ").substringBefore(" import ") else "" }
-                .ifBlank { raw.substringAfter("require(", "").substringBefore(")").trim().trim('"', '\'') }
-                .trim().trim('"', '\'')
-            if (target.isBlank() || (!target.startsWith(".") && !raw.startsWith("from "))) return@forEach
-            val parent = source.path.substringBeforeLast('/', "")
-            val segments = (parent.split('/') + target.split('/')).toMutableList()
-            val normalized = mutableListOf<String>()
-            segments.forEach { part ->
-                when (part) {
-                    "", "." -> Unit
-                    ".." -> if (normalized.isNotEmpty()) normalized.removeAt(normalized.lastIndex)
-                    else -> normalized.add(part)
-                }
-            }
-            val base = normalized.joinToString("/")
-            val suffixes = listOf("", ".kt", ".kts", ".java", ".js", ".jsx", ".ts", ".tsx", ".py", ".go", ".rs", ".php", ".dart", ".swift", ".c", ".cpp", ".h", "/index.js", "/index.ts", "/index.tsx", "/__init__.py")
-            val match = suffixes.firstNotNullOfOrNull { suffix ->
-                sourcePaths.firstOrNull { it == base + suffix }
-            }
-            if (match != null && match != source.path) edges.add(ImportEdge(source.path, match, raw))
-        }
-    }
-    return edges.distinctBy { Triple(it.fromPath, it.toPath, it.importText) }
-        .sortedWith(compareBy<ImportEdge> { it.fromPath.lowercase() }.thenBy { it.toPath.lowercase() })
-}
-
-private data class SymbolEntry(
-    val name: String,
-    val kind: String,
-    val path: String,
-    val declaration: String
-)
-
-private fun buildSymbolLookup(sources: List<SourceSummary>): List<SymbolEntry> {
-    val pattern = Regex("""\b(class|interface|object|enum|fun|function|def|struct|type|trait)\s+([A-Za-z_$][A-Za-z0-9_$]*)""")
-    return sources.flatMap { source ->
-        source.declarations.mapNotNull { declaration ->
-            val match = pattern.find(declaration) ?: return@mapNotNull null
-            SymbolEntry(
-                name = match.groupValues[2],
-                kind = match.groupValues[1],
-                path = source.path,
-                declaration = declaration
-            )
-        }
-    }.distinctBy { Triple(it.name, it.kind, it.path) }
-        .sortedWith(compareBy<SymbolEntry> { it.name.lowercase() }.thenBy { it.path.lowercase() })
 }
 
 private fun findDocumentFile(root: DocumentFile, relativePath: String): DocumentFile? {

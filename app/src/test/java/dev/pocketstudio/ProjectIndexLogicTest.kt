@@ -1,0 +1,57 @@
+package dev.pocketstudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ProjectIndexLogicTest {
+    @Test
+    fun resolvesRelativeImportsAgainstSourceDirectory() {
+        val sources = listOf(
+            SourceSummary("src/ui/Home.kt", listOf("import ../data/Store"), emptyList())
+        )
+        val edges = buildImportRelationships(sources, listOf("src/data/Store.kt", "src/ui/Home.kt"))
+        assertEquals(
+            listOf(ImportEdge("src/ui/Home.kt", "src/data/Store.kt", "import ../data/Store")),
+            edges
+        )
+    }
+
+    @Test
+    fun ignoresUnresolvedAndExternalImports() {
+        val sources = listOf(
+            SourceSummary("src/Main.kt", listOf("import androidx.compose.ui.Modifier", "import ./Missing"), emptyList())
+        )
+        assertEquals(emptyList<ImportEdge>(), buildImportRelationships(sources, listOf("src/Main.kt")))
+    }
+
+    @Test
+    fun deduplicatesAndSortsImportEdges() {
+        val sources = listOf(
+            SourceSummary("src/B.kt", listOf("import ./A", "import ./A"), emptyList()),
+            SourceSummary("src/A.kt", emptyList(), emptyList())
+        )
+        assertEquals(
+            listOf(ImportEdge("src/B.kt", "src/A.kt", "import ./A")),
+            buildImportRelationships(sources, listOf("src/B.kt", "src/A.kt"))
+        )
+    }
+
+    @Test
+    fun symbolLookupExtractsKindsAndSortsNames() {
+        val sources = listOf(
+            SourceSummary("z/Second.kt", emptyList(), listOf("class Zebra", "fun alpha()")),
+            SourceSummary("a/First.kt", emptyList(), listOf("interface Beta", "class Zebra"))
+        )
+        val symbols = buildSymbolLookup(sources)
+        assertEquals(listOf("alpha", "Beta", "Zebra"), symbols.map { it.name })
+        assertEquals(listOf("fun", "interface", "class"), symbols.map { it.kind })
+    }
+
+    @Test
+    fun symbolLookupDeduplicatesSameSymbolInSameFile() {
+        val sources = listOf(
+            SourceSummary("src/A.kt", emptyList(), listOf("class Widget", "class Widget"))
+        )
+        assertEquals(1, buildSymbolLookup(sources).size)
+    }
+}
