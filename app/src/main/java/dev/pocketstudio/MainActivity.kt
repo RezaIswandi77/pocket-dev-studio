@@ -1360,10 +1360,12 @@ fun main() {
                                         val written = mutableListOf<Triple<DocumentFile, BatchFilePatch, String>>()
                                         try {
                                             resolved.forEach { (file, patch, original) ->
+                                                // Register before opening the output stream: a provider may truncate
+                                                // the file and then fail while writing, so it must be rollback-eligible.
+                                                written.add(Triple(file, patch, original))
                                                 context.contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use {
                                                     it.write(patch.replacement)
                                                 } ?: error("Cannot write: ${patch.path}")
-                                                written.add(Triple(file, patch, original))
                                             }
                                         } catch (failure: Throwable) {
                                             val rollbackErrors = mutableListOf<String>()
