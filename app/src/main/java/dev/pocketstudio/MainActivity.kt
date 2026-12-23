@@ -150,6 +150,13 @@ fun main() {
     var agentTaskGoal by remember { mutableStateOf("") }
     var agentTaskPlan by remember { mutableStateOf<AgentTaskPlan?>(null) }
     var agentRequestPrompt by remember { mutableStateOf("") }
+    val providerPrefs = remember { context.getSharedPreferences("ai_provider", 0) }
+    var aiEndpoint by remember { mutableStateOf(providerPrefs.getString("endpoint", "https://api.openai.com/v1").orEmpty()) }
+    var aiModel by remember { mutableStateOf(providerPrefs.getString("model", "").orEmpty()) }
+    var aiApiKey by remember { mutableStateOf("") }
+    var aiResponse by remember { mutableStateOf("") }
+    var isCallingAi by remember { mutableStateOf(false) }
+    var aiProviderStatus by remember { mutableStateOf("API key belum dimasukkan") }
     val scope = rememberCoroutineScope()
 
     fun refreshProjectFolder(folder: DocumentFile) {
@@ -993,6 +1000,99 @@ fun main() {
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Compose AI request") }
                                 if (agentRequestPrompt.isNotBlank()) {
+                                    Text("AI provider · OpenAI-compatible", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Koneksi internet diperlukan. Hanya prompt yang Anda kirim secara eksplisit yang keluar dari perangkat. Jangan kirim secret, token, atau source code sensitif.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    OutlinedTextField(
+                                        value = aiEndpoint,
+                                        onValueChange = { aiEndpoint = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("API base URL") },
+                                        placeholder = { Text("https://api.openai.com/v1") }
+                                    )
+                                    OutlinedTextField(
+                                        value = aiModel,
+                                        onValueChange = { aiModel = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("Model ID") },
+                                        placeholder = { Text("model-name") }
+                                    )
+                                    OutlinedTextField(
+                                        value = aiApiKey,
+                                        onValueChange = { aiApiKey = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        label = { Text("API key · kosongkan jika sudah tersimpan") }
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching {
+                                                    require(aiEndpoint.startsWith("https://") || aiEndpoint.startsWith("http://")) { "Endpoint harus berupa URL HTTP(S)" }
+                                                    require(aiModel.isNotBlank()) { "Model ID wajib diisi" }
+                                                    providerPrefs.edit().putString("endpoint", aiEndpoint.trim()).putString("model", aiModel.trim()).apply()
+                                                    if (aiApiKey.isNotBlank()) {
+                                                        encryptAndStoreApiKey(context, aiApiKey.trim())
+                                                        aiApiKey = ""
+                                                    }
+                                                    aiProviderStatus = if (loadApiKey(context).isNullOrBlank()) "Pengaturan tersimpan · API key belum ada" else "Pengaturan dan API key tersimpan terenkripsi"
+                                                    status = aiProviderStatus
+                                                }.onFailure { status = "Provider settings gagal: ${it.message}" }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Save provider") }
+                                        Button(
+                                            onClick = {
+                                                val key = aiApiKey.takeIf { it.isNotBlank() } ?: loadApiKey(context).orEmpty()
+                                                val endpoint = aiEndpoint.trim()
+                                                val model = aiModel.trim()
+                                                if (key.isBlank() || model.isBlank() || agentRequestPrompt.isBlank()) {
+                                                    status = "Isi model dan API key, lalu compose prompt"
+                                                } else if (!(endpoint.startsWith("https://") || endpoint.startsWith("http://"))) {
+                                                    status = "API base URL tidak valid"
+                                                } else {
+                                                    isCallingAi = true
+                                                    aiResponse = ""
+                                                    scope.launch {
+                                                        val result = withContext(Dispatchers.IO) {
+                                                            runCatching { callOpenAiCompatible(endpoint, model, key, agentRequestPrompt) }
+                                                        }
+                                                        result.onSuccess {
+                                                            aiResponse = it
+                                                            batchPatchInput = it
+                                                            status = "Respons AI diterima. Periksa JSON sebelum review patch."
+                                                        }.onFailure {
+                                                            status = "AI request gagal: ${it.message}"
+                                                        }
+                                                        isCallingAi = false
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isCallingAi && aiModel.isNotBlank() && agentRequestPrompt.isNotBlank(),
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text(if (isCallingAi) "Sending…" else "Send prompt") }
+                                    }
+                                    Text(aiProviderStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (aiResponse.isNotBlank()) {
+                                        Text("AI response · untrusted proposal", style = MaterialTheme.typography.titleSmall)
+                                        OutlinedTextField(
+                                            value = aiResponse,
+                                            onValueChange = { aiResponse = it; batchPatchInput = it },
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 320.dp),
+                                            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                                            label = { Text("Review and edit AI JSON response") }
+                                        )
+                                        OutlinedButton(
+                                            onClick = { batchPatchInput = aiResponse; status = "AI response copied to multi-file patch proposal; review it before applying" },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text("Use response in patch review") }
+                                    }
                                     OutlinedTextField(
                                         value = agentRequestPrompt,
                                         onValueChange = { agentRequestPrompt = it },
@@ -2129,6 +2229,92 @@ private fun findDocumentFile(root: DocumentFile, relativePath: String): Document
         current = current.listFiles().firstOrNull { it.name == segment } ?: return null
     }
     return current.takeIf { it.isFile }
+}
+
+private fun encryptAndStoreApiKey(context: android.content.Context, apiKey: String) {
+    val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    val alias = "pocket_studio_ai_key"
+    val secretKey = (keyStore.getKey(alias, null) as? javax.crypto.SecretKey) ?: run {
+        val generator = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore"
+        )
+        generator.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                alias,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        generator.generateKey()
+    }
+    val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, secretKey)
+    val encrypted = cipher.doFinal(apiKey.toByteArray(Charsets.UTF_8))
+    val prefs = context.getSharedPreferences("ai_provider", 0)
+    prefs.edit()
+        .putString("key_iv", android.util.Base64.encodeToString(cipher.iv, android.util.Base64.NO_WRAP))
+        .putString("key_ciphertext", android.util.Base64.encodeToString(encrypted, android.util.Base64.NO_WRAP))
+        .apply()
+}
+
+private fun loadApiKey(context: android.content.Context): String? = runCatching {
+    val prefs = context.getSharedPreferences("ai_provider", 0)
+    val iv = android.util.Base64.decode(prefs.getString("key_iv", null), android.util.Base64.NO_WRAP)
+    val ciphertext = android.util.Base64.decode(prefs.getString("key_ciphertext", null), android.util.Base64.NO_WRAP)
+    val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    val secretKey = keyStore.getKey("pocket_studio_ai_key", null) as javax.crypto.SecretKey
+    val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey, javax.crypto.spec.GCMParameterSpec(128, iv))
+    String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+}.getOrNull()
+
+private fun callOpenAiCompatible(baseUrl: String, model: String, apiKey: String, prompt: String): String {
+    require(prompt.length <= 48 * 1024) { "Prompt melebihi batas 48 KB" }
+    val base = baseUrl.trim().trimEnd('/')
+    val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+    val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+    try {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 60000
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        connection.setRequestProperty("Accept", "application/json")
+        val payload = JSONObject().apply {
+            put("model", model)
+            put("temperature", 0.1)
+            put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+        }.toString()
+        connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty().take(128 * 1024)
+        if (code !in 200..299) {
+            val detail = runCatching { JSONObject(body).optString("error", body) }.getOrDefault(body)
+            error("HTTP $code: ${detail.take(500)}")
+        }
+        val root = JSONObject(body)
+        val content = root.getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").get("content")
+        val text = when (content) {
+            is String -> content
+            is JSONArray -> buildString {
+                for (i in 0 until content.length()) {
+                    val part = content.optJSONObject(i)
+                    if (part != null) append(part.optString("text"))
+                }
+            }
+            else -> content.toString()
+        }.trim()
+        require(text.isNotBlank()) { "Model mengembalikan respons kosong" }
+        return text.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private fun shellQuote(value: String): String =
