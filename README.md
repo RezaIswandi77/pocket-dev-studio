@@ -207,11 +207,9 @@ The bridge returns foreground session output after the session ends. Foreground 
 Clone the repository:
 
 ```bash
-git clone https://github.com/RezaIswandi77/pocket-dev-studio..git
-cd pocket-dev-studio.
+git clone https://github.com/RezaIswandi77/pocket-dev-studio.git
+cd pocket-dev-studio
 ```
-
-> The repository name contains a trailing period. The clone URL therefore has two periods before `.git`.
 
 ## 🔧 Build
 
