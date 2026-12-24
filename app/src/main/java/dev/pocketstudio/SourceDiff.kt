@@ -9,8 +9,8 @@ internal data class DiffLine(val prefix: String, val text: String)
  * review responsive on large files. Unchanged lines are omitted.
  */
 internal fun buildLineDiff(before: String, after: String): List<DiffLine>? {
-    val oldLines = before.split("\n")
-    val newLines = after.split("\n")
+    val oldLines = if (before.isEmpty()) emptyList() else before.split("\n")
+    val newLines = if (after.isEmpty()) emptyList() else after.split("\n")
     if (oldLines.size > 180 || newLines.size > 180) return null
 
     val lcs = Array(oldLines.size + 1) { IntArray(newLines.size + 1) }
