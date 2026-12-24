@@ -43,6 +43,7 @@ class PatchValidationTest {
         assertRejected("""[{"path":"src/App.kt"}]""")
         assertRejected("""[{"path":"src/App.kt","content":"x","extra":true}]""")
         assertRejected("""[{"path":"src/App.kt","content":42}]""")
+        assertRejected("""[{"path":123,"content":"x"}]""")
     }
 
     @Test
