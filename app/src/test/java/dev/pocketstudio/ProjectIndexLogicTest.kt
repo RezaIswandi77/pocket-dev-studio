@@ -36,6 +36,30 @@ class ProjectIndexLogicTest {
         )
     }
 
+
+    @Test
+    fun rejectsRelativeImportsThatEscapeProjectRoot() {
+        val sources = listOf(
+            SourceSummary("src/ui/Home.kt", listOf("import ../../../../outside/Secret"), emptyList())
+        )
+        val paths = listOf("outside/Secret.kt", "src/ui/Home.kt")
+
+        assertEquals(emptyList<ImportEdge>(), buildImportRelationships(sources, paths))
+    }
+
+    @Test
+    fun resolvesRelativeImportsThatReachProjectRootWithoutEscapingIt() {
+        val sources = listOf(
+            SourceSummary("src/ui/Home.kt", listOf("import ../../shared/Store"), emptyList())
+        )
+        val paths = listOf("shared/Store.kt", "src/ui/Home.kt")
+
+        assertEquals(
+            listOf(ImportEdge("src/ui/Home.kt", "shared/Store.kt", "import ../../shared/Store")),
+            buildImportRelationships(sources, paths)
+        )
+    }
+
     @Test
     fun symbolLookupExtractsKindsSortsNamesAndKeepsDifferentFiles() {
         val sources = listOf(
