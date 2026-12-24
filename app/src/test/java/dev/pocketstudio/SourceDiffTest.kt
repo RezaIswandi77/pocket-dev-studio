@@ -81,7 +81,7 @@ class SourceDiffTest {
         val changed = "😀".repeat(241)
         val result = buildLineDiff("old", changed)?.last()?.text
 
-        assertEquals(240, result?.codePointCount(0, result.length))
+        assertEquals(240, result?.let { it.codePointCount(0, it.length) })
         assertEquals("😀", result?.takeLast(2))
     }
 }
