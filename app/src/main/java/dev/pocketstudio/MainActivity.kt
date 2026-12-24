@@ -1622,41 +1622,27 @@ $stderr
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
-                                        val resolved = approved.map { patch ->
-                                            val file = findDocumentFile(root, patch.path) ?: error("Target disappeared: ${patch.path}")
-                                            if (!file.isFile) error("Target is not a file: ${patch.path}")
-                                            val current = context.contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
-                                                ?: error("Cannot verify: ${patch.path}")
-                                            if (current != patch.original) error("File changed after review: ${patch.path}. Prepare the review again.")
-                                            Triple(file, patch, current)
-                                        }
-                                        val written = mutableListOf<Triple<DocumentFile, BatchFilePatch, String>>()
-                                        try {
-                                            resolved.forEach { (file, patch, original) ->
-                                                // Register before opening the output stream: a provider may truncate
-                                                // the file and then fail while writing, so it must be rollback-eligible.
-                                                written.add(Triple(file, patch, original))
-                                                context.contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use {
-                                                    it.write(patch.replacement)
-                                                } ?: error("Cannot write: ${patch.path}")
+                                        applyReviewedBatchPatches(
+                                            approved,
+                                            object : BatchPatchFileAccess<DocumentFile> {
+                                                override fun resolve(path: String): DocumentFile? {
+                                                    val file = findDocumentFile(root, path) ?: return null
+                                                    return file.takeIf { it.isFile }
+                                                }
+
+                                                override fun read(target: DocumentFile): String? =
+                                                    context.contentResolver.openInputStream(target.uri)
+                                                        ?.bufferedReader()
+                                                        ?.use { it.readText() }
+
+                                                override fun write(target: DocumentFile, content: String) {
+                                                    context.contentResolver.openOutputStream(target.uri, "wt")
+                                                        ?.bufferedWriter()
+                                                        ?.use { it.write(content) }
+                                                        ?: error("Cannot write to target document")
+                                                }
                                             }
-                                        } catch (failure: Throwable) {
-                                            val rollbackErrors = mutableListOf<String>()
-                                            written.asReversed().forEach { (file, patch, original) ->
-                                                runCatching {
-                                                    context.contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter()?.use { it.write(original) }
-                                                        ?: error("Rollback stream unavailable")
-                                                }.onFailure { rollbackErrors.add(patch.path) }
-                                            }
-                                            if (rollbackErrors.isNotEmpty()) {
-                                                throw IllegalStateException(
-                                                    "Batch write failed: ${failure.message}. Rollback also failed for: ${rollbackErrors.joinToString()}",
-                                                    failure
-                                                )
-                                            }
-                                            throw IllegalStateException("Batch write failed; earlier writes were rolled back where possible: ${failure.message}", failure)
-                                        }
-                                        resolved.size
+                                        )
                                     }
                                 }
                                 result.onSuccess { count ->
@@ -1901,12 +1887,6 @@ $stderr
         }
     }
 }
-
-private data class BatchFilePatch(
-    val path: String,
-    val replacement: String,
-    val original: String
-)
 
 private fun prepareBatchFilePatches(
     root: DocumentFile,
