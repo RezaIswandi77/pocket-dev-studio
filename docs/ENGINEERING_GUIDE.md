@@ -41,9 +41,9 @@ The matrix separates documented implementation from verification evidence. "Impl
 
 ### Evidence currently available
 
-A GitHub Actions run completed successfully for source commit [`1b5d1aab`](https://github.com/RezaIswandi77/pocket-dev-studio./commit/1b5d1aab25b6a54881f8437d584fa8e0c07f5538). The recorded workflow included manifest validation, JDK 17 and Android SDK setup, `testDebugUnitTest`, `assembleDebug`, and debug APK artifact upload.
+The current CI workflow validates the Android manifest, sets up JDK 17 and Android SDK 35, runs `testDebugUnitTest`, runs Android Lint via `lintDebug`, builds the debug APK via `assembleDebug`, and uploads verification reports separately from the APK.
 
-That result establishes that the configured JVM unit-test task and debug build completed for that commit. It does **not** reveal complete test coverage, prove every feature above, or establish behavior on a physical device. See [workflow run #51442315484](https://github.com/RezaIswandi77/pocket-dev-studio./actions/runs/51442315484).
+The workflow completed successfully for PR #3 at source commit [`395e8bda`](https://github.com/RezaIswandi77/pocket-dev-studio/commit/395e8bdaa99e39f1033b2186fae31de399fae274). See [workflow run #51527317920](https://github.com/RezaIswandi77/pocket-dev-studio/actions/runs/51527317920). This establishes that those configured checks and artifact uploads passed for that commit. It does **not** reveal complete test coverage, prove every feature above, or establish behavior on a physical device.
 
 ## 3. Trust boundaries
 

@@ -18,13 +18,23 @@ internal fun buildImportRelationships(sources: List<SourceSummary>, sourcePaths:
             val parent = source.path.substringBeforeLast('/', "")
             val segments = (parent.split('/') + target.split('/')).toMutableList()
             val normalized = mutableListOf<String>()
+            var escapedProjectRoot = false
             segments.forEach { part ->
                 when (part) {
                     "", "." -> Unit
-                    ".." -> if (normalized.isNotEmpty()) normalized.removeAt(normalized.lastIndex)
+                    ".." -> {
+                        if (normalized.isEmpty()) {
+                            escapedProjectRoot = true
+                        } else {
+                            normalized.removeAt(normalized.lastIndex)
+                        }
+                    }
                     else -> normalized.add(part)
                 }
             }
+            // A relative import that climbs above the indexed project root must
+            // never be resolved against a clamped, misleading in-project path.
+            if (escapedProjectRoot) return@forEach
             val base = normalized.joinToString("/")
             val suffixes = listOf("", ".kt", ".kts", ".java", ".js", ".jsx", ".ts", ".tsx", ".py", ".go", ".rs", ".php", ".dart", ".swift", ".c", ".cpp", ".h", "/index.js", "/index.ts", "/index.tsx", "/__init__.py")
             val match = suffixes.firstNotNullOfOrNull { suffix ->
