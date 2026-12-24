@@ -9,8 +9,8 @@ internal data class DiffLine(val prefix: String, val text: String)
  * review responsive on large files. Unchanged lines are omitted.
  */
 internal fun buildLineDiff(before: String, after: String): List<DiffLine>? {
-    val oldLines = before.split("\n")
-    val newLines = after.split("\n")
+    val oldLines = if (before.isEmpty()) emptyList() else before.split("\n")
+    val newLines = if (after.isEmpty()) emptyList() else after.split("\n")
     if (oldLines.size > 180 || newLines.size > 180) return null
 
     val lcs = Array(oldLines.size + 1) { IntArray(newLines.size + 1) }
@@ -27,14 +27,20 @@ internal fun buildLineDiff(before: String, after: String): List<DiffLine>? {
     val result = mutableListOf<DiffLine>()
     var i = 0
     var j = 0
-    while (i < oldLines.size && j < newLines.size && result.size < 240) {
+    while (i < oldLines.size && j < newLines.size) {
         when {
             oldLines[i] == newLines[j] -> { i++; j++ }
-            lcs[i + 1][j] >= lcs[i][j + 1] -> result.add(DiffLine("-", oldLines[i++].take(240)))
-            else -> result.add(DiffLine("+", newLines[j++].take(240)))
+            lcs[i + 1][j] >= lcs[i][j + 1] -> result.add(DiffLine("-", oldLines[i++].takeCodePoints(240)))
+            else -> result.add(DiffLine("+", newLines[j++].takeCodePoints(240)))
         }
     }
-    while (i < oldLines.size && result.size < 240) result.add(DiffLine("-", oldLines[i++].take(240)))
-    while (j < newLines.size && result.size < 240) result.add(DiffLine("+", newLines[j++].take(240)))
+    while (i < oldLines.size) result.add(DiffLine("-", oldLines[i++].takeCodePoints(240)))
+    while (j < newLines.size) result.add(DiffLine("+", newLines[j++].takeCodePoints(240)))
     return result
+}
+
+/** Truncates by Unicode code point so a surrogate pair is never split. */
+private fun String.takeCodePoints(maxCodePoints: Int): String {
+    val end = offsetByCodePoints(0, minOf(codePointCount(0, length), maxCodePoints))
+    return substring(0, end)
 }
