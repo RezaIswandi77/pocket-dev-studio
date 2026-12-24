@@ -64,6 +64,9 @@ class ProjectWorkflowLogicTest {
         assertTrue(prompt.contains("src/Editor.kt"))
         assertTrue(prompt.contains("source context"))
         assertTrue(prompt.contains("Do not claim tests were run."))
+        assertTrue(prompt.contains("path (project-relative string), content (complete file content string)"))
+        assertTrue(prompt.contains("content key is required by the patch review parser"))
+        assertTrue(!prompt.contains("replacement (complete file content string)"))
         assertTrue(prompt.length <= 48_000)
     }
 
