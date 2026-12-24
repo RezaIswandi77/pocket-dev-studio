@@ -35,6 +35,34 @@ class SourceDiffTest {
     }
 
     @Test
+    fun trailingNewlineDifferenceIsVisible() {
+        assertEquals(
+            listOf(DiffLine("+", "")),
+            buildLineDiff("alpha", "alpha\n")
+        )
+    }
+
+    @Test
+    fun emptyFileCanBeCompared() {
+        assertEquals(
+            listOf(DiffLine("+", "content")),
+            buildLineDiff("", "content")
+        )
+    }
+
+    @Test
+    fun worstCaseWithinLineBudgetKeepsEveryChangedLine() {
+        val before = (1..180).joinToString("\n") { "old-$it" }
+        val after = (1..180).joinToString("\n") { "new-$it" }
+
+        val result = buildLineDiff(before, after)
+
+        assertEquals(360, result?.size)
+        assertEquals(180, result?.count { it.prefix == "-" })
+        assertEquals(180, result?.count { it.prefix == "+" })
+    }
+
+    @Test
     fun oversizedInputIsRejectedWithinBound() {
         val oversized = (1..181).joinToString("\n") { "line-$it" }
         assertNull(buildLineDiff(oversized, "small"))
@@ -46,5 +74,14 @@ class SourceDiffTest {
         val changed = "x".repeat(300)
         val result = buildLineDiff("old", changed)
         assertEquals(240, result?.last()?.text?.length)
+    }
+
+    @Test
+    fun truncationDoesNotSplitUnicodeSurrogatePairs() {
+        val changed = "😀".repeat(241)
+        val result = buildLineDiff("old", changed)?.last()?.text
+
+        assertEquals(240, result?.codePointCount(0, result.length))
+        assertEquals("😀", result?.takeLast(2))
     }
 }
