@@ -108,4 +108,111 @@ class ProjectWorkflowLogicTest {
         assertTrue(flutter.contains("flutter analyze"))
         assertTrue(flutter.contains("flutter test"))
     }
+
+    private fun patchJson(vararg entries: Pair<String, String>): String =
+        org.json.JSONArray().apply {
+            entries.forEach { (path, replacement) ->
+                put(org.json.JSONObject().put("path", path).put("content", replacement))
+            }
+        }.toString()
+
+    @Test
+    fun parsesValidBatchAndPreservesReplacementContent() {
+        val proposals = parseBatchPatchProposals(
+            patchJson("src/Main.kt" to "fun main() {}")
+        )
+
+        assertEquals(listOf(PatchProposal("src/Main.kt", "fun main() {}")), proposals)
+    }
+
+    @Test
+    fun rejectsMalformedJson() {
+        org.junit.Assert.assertThrows(Exception::class.java) {
+            parseBatchPatchProposals("[")
+        }
+    }
+
+    @Test
+    fun rejectsAbsoluteTraversalAndMalformedPaths() {
+        val unsafePaths = listOf(
+            "/etc/passwd",
+            "../outside.txt",
+            "src/../../outside.txt",
+            "src\\\\..\\\\secret.txt",
+            "src//Main.kt",
+            "src/./Main.kt",
+            "C:/Windows/system.ini",
+            "   "
+        )
+
+        unsafePaths.forEach { path ->
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                parseBatchPatchProposals(patchJson(path to "content"))
+            }
+        }
+    }
+
+    @Test
+    fun acceptsNestedProjectRelativePaths() {
+        assertEquals(
+            true,
+            isSafeProjectRelativePatchPath("app/src/main/MainActivity.kt")
+        )
+    }
+
+    @Test
+    fun rejectsDuplicateTargets() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            parseBatchPatchProposals(
+                patchJson("src/Main.kt" to "first", "src/Main.kt" to "second")
+            )
+        }
+    }
+
+    @Test
+    fun rejectsMoreThanTenFiles() {
+        val entries = (1..11).map { "src/File$it.kt" to "content" }.toTypedArray()
+
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            parseBatchPatchProposals(patchJson(*entries))
+        }
+    }
+
+    @Test
+    fun acceptsTenFiles() {
+        val entries = (1..10).map { "src/File$it.kt" to "content" }.toTypedArray()
+
+        assertEquals(10, parseBatchPatchProposals(patchJson(*entries)).size)
+    }
+
+    @Test
+    fun rejectsReplacementOver64KiB() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            parseBatchPatchProposals(patchJson("src/Large.kt" to "x".repeat(64 * 1024 + 1)))
+        }
+    }
+
+    @Test
+    fun rejectsInputOver128KiB() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            parseBatchPatchProposals(patchJson("src/Large.kt" to "x".repeat(128 * 1024)))
+        }
+    }
+
+    @Test
+    fun rejectsNonStringFieldsAndUnexpectedProperties() {
+        val nonString = org.json.JSONArray().put(
+            org.json.JSONObject().put("path", 42).put("content", "text")
+        ).toString()
+        val extraField = org.json.JSONArray().put(
+            org.json.JSONObject().put("path", "src/Main.kt").put("content", "text").put("note", "extra")
+        ).toString()
+
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            parseBatchPatchProposals(nonString)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            parseBatchPatchProposals(extraField)
+        }
+    }
 }
