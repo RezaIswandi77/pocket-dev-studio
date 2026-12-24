@@ -37,7 +37,9 @@ internal fun parseBatchPatchInput(rawJson: String): List<BatchPatchProposal> {
             "Entry ${index + 1} must contain exactly path and content"
         }
 
-        val path = item.optString("path").trim()
+        val pathValue = item.opt("path") as? String
+            ?: throw IllegalArgumentException("Entry ${index + 1} path must be a string")
+        val path = pathValue.trim()
         require(isSafeProjectRelativePatchPath(path)) {
             "Entry ${index + 1} has an unsafe project-relative path"
         }
