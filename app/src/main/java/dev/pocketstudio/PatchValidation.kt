@@ -28,23 +28,23 @@ internal fun parseBatchPatchInput(rawJson: String): List<BatchPatchProposal> {
     val seenPaths = mutableSetOf<String>()
     return (0 until array.length()).map { index ->
         val item = array.optJSONObject(index)
-            ?: error("Entry \${index + 1} must be a JSON object")
+            ?: throw IllegalArgumentException("Entry ${index + 1} must be a JSON object")
 
         val keys = mutableSetOf<String>()
         val iterator = item.keys()
         while (iterator.hasNext()) keys.add(iterator.next())
         require(keys == setOf("path", "content")) {
-            "Entry \${index + 1} must contain exactly path and content"
+            "Entry ${index + 1} must contain exactly path and content"
         }
 
         val path = item.optString("path").trim()
         require(isSafeProjectRelativePatchPath(path)) {
-            "Entry \${index + 1} has an unsafe project-relative path"
+            "Entry ${index + 1} has an unsafe project-relative path"
         }
         require(seenPaths.add(path)) { "Duplicate target path: $path" }
 
         val content = item.opt("content") as? String
-            ?: error("Content for $path must be a string")
+            ?: throw IllegalArgumentException("Content for $path must be a string")
         require(content.toByteArray(Charsets.UTF_8).size <= MAX_BATCH_PATCH_CONTENT_BYTES) {
             "Replacement for $path exceeds 64 KB"
         }
