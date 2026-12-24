@@ -63,9 +63,7 @@ class PatchValidationTest {
     @Test
     fun enforcesUtf8ContentByteLimit() {
         val oversized = "é".repeat((MAX_BATCH_PATCH_CONTENT_BYTES / 2) + 1)
-        val json = org.json.JSONArray().put(
-            org.json.JSONObject().put("path", "src/Large.kt").put("content", oversized)
-        ).toString()
+        val json = """[{"path":"src/Large.kt","content":"$oversized"}]"""
         assertRejected(json)
     }
 
