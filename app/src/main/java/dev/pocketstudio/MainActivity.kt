@@ -1913,24 +1913,13 @@ private fun prepareBatchFilePatches(
     rawJson: String,
     resolver: android.content.ContentResolver
 ): List<BatchFilePatch> {
-    val array = JSONArray(rawJson)
-    if (array.length() !in 1..10) error("Provide between 1 and 10 file replacements")
-    val seen = mutableSetOf<String>()
-    return (0 until array.length()).map { index ->
-        val item = array.optJSONObject(index) ?: error("Entry ${index + 1} must be a JSON object")
-        val path = item.optString("path").trim()
-        if (path.isBlank() || path.startsWith("/") || path.contains('\\') ||
-            path.split("/").any { it.isBlank() || it == "." || it == ".." }
-        ) error("Entry ${index + 1} has an unsafe project-relative path")
-        if (!seen.add(path)) error("Duplicate target path: $path")
-        if (!item.has("content") || item.isNull("content")) error("Entry ${index + 1} is missing string content")
-        val replacement = item.opt("content") as? String ?: error("Content for $path must be a string")
-        if (replacement.length > 64 * 1024) error("Replacement for $path exceeds 64 KB")
-        val file = findDocumentFile(root, path) ?: error("Target file not found: $path")
-        if (!file.isFile) error("Target is not a file: $path")
+    return parseBatchPatchInput(rawJson).map { proposal ->
+        val file = findDocumentFile(root, proposal.path)
+            ?: error("Target file not found: ${proposal.path}")
+        if (!file.isFile) error("Target is not a file: ${proposal.path}")
         val original = resolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
-            ?: error("Cannot read target: $path")
-        BatchFilePatch(path, replacement, original)
+            ?: error("Cannot read target: ${proposal.path}")
+        BatchFilePatch(proposal.path, proposal.content, original)
     }
 }
 
