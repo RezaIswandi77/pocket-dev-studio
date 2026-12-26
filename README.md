@@ -5,9 +5,10 @@
 </p>
 
 <p align="center">
-  <strong>A development workspace that fits in your pocket.</strong><br/>
-  An offline-first, native Android coding environment for constrained devices — with a guarded path from source inspection to AI-assisted changes.
+  A native Android workspace for editing local projects, inspecting source code, and reviewing AI-proposed changes.
 </p>
+
+The project explores how much of a useful development workflow can run directly on Android. Editing and project inspection are local; sending source to an AI provider and applying proposed changes both require deliberate user action.
 
 <p align="center">
   <img src="https://img.shields.io/badge/Status-v0.6.0%20Development-2563eb?style=for-the-badge" alt="Version 0.6.0 development" />
@@ -253,13 +254,10 @@ The project is evolving toward a practical mobile development environment:
 
 ## About the project
 
-Pocket Dev Studio is an experiment in making serious software work more accessible on mobile hardware — without hiding the limits of the device or surrendering control of the code.
+Pocket Dev Studio is still evolving. I am prioritizing reliable local editing, bounded project inspection, and a reviewable AI workflow before treating it as a complete IDE.
 
 Built by **Reza Iswandi**.
 
-<p align="center">
-  <sub>Inspect locally. Ask deliberately. Review every change.</sub>
-</p>
 
 ## 📚 Project documentation
 
