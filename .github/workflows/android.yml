@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, design/holographic-hud-app-icons ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
