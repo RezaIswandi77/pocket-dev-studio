@@ -13,6 +13,7 @@ class BatchPatchTransactionTest {
         var failWritePath: String? = null
         var failRollbackPath: String? = null
         var failWithErrorPath: String? = null
+        var failRollbackWithErrorPath: String? = null
         private var writeFailureTriggered = false
 
         override fun resolve(path: String): String? = path.takeIf(files::containsKey)
@@ -27,6 +28,9 @@ class BatchPatchTransactionTest {
                 writeFailureTriggered = true
                 files[target] = "partial"
                 throw IOException("simulated interrupted write")
+            }
+            if (target == failRollbackWithErrorPath && content.startsWith("old-")) {
+                throw AssertionError("simulated fatal rollback error")
             }
             if (target == failRollbackPath && content.startsWith("old-")) {
                 throw IOException("simulated rollback failure")
@@ -126,6 +130,23 @@ class BatchPatchTransactionTest {
         }
 
         assertTrue(access.writes.isEmpty())
+    }
+
+    @Test
+    fun doesNotCatchJvmErrorsDuringRollback() {
+        val access = FakeAccess(mapOf("a.kt" to "old-a"))
+        access.failWritePath = "a.kt"
+        access.failRollbackWithErrorPath = "a.kt"
+
+        try {
+            applyReviewedBatchPatches(
+                listOf(patch("a.kt", "old-a", "new-a")),
+                access
+            )
+            fail("Expected fatal rollback error to propagate")
+        } catch (expected: AssertionError) {
+            assertEquals("simulated fatal rollback error", expected.message)
+        }
     }
 
     @Test
