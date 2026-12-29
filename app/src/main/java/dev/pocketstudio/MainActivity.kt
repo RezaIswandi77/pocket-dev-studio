@@ -1961,13 +1961,17 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
     )
     val ignoredDirectories = setOf("node_modules", ".git", "build", ".gradle", ".idea", ".next", "dist", "vendor")
     var truncated = false
+    val scanBudget = ProjectScanBudget()
 
     fun visit(directory: DocumentFile, prefix: String, depth: Int) {
-        if (depth > 10 || indexed.size >= 600) {
+        if (depth > 10 || indexed.size >= 600 || !scanBudget.enterDirectory()) {
             truncated = true
             return
         }
-        val children = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
+        val listedChildren = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
+        val allowedChildren = scanBudget.takeEntries(listedChildren.size)
+        if (allowedChildren < listedChildren.size) truncated = true
+        val children = listedChildren.take(allowedChildren)
             .sortedWith(compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() })
         for (child in children) {
             if (indexed.size >= 600) {
