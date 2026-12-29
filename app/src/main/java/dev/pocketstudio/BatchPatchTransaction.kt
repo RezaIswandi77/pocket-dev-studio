@@ -54,16 +54,22 @@ internal fun <T> applyReviewedBatchPatches(
         // Do not catch JVM Errors (for example OutOfMemoryError or AssertionError).
         // CancellationException is also an Exception; this synchronous adapter
         // does not suspend, so cancellation is not expected during provider I/O.
-        val rollbackErrors = mutableListOf<String>()
+        val rollbackErrors = mutableListOf<Pair<String, Exception>>()
         attempted.asReversed().forEach { (target, patch, original) ->
-            runCatching { access.write(target, original) }
-                .onFailure { rollbackErrors.add(patch.path) }
+            try {
+                access.write(target, original)
+            } catch (rollbackFailure: Exception) {
+                rollbackErrors.add(patch.path to rollbackFailure)
+            }
         }
         if (rollbackErrors.isNotEmpty()) {
+            val failedPaths = rollbackErrors.joinToString { it.first }
             throw IllegalStateException(
-                "Batch write failed: ${failure.message}. Rollback also failed for: ${rollbackErrors.joinToString()}",
+                "Batch write failed: ${failure.message}. Rollback also failed for: $failedPaths",
                 failure
-            )
+            ).also { rollbackError ->
+                rollbackErrors.forEach { (_, cause) -> rollbackError.addSuppressed(cause) }
+            }
         }
         throw IllegalStateException(
             "Batch write failed; earlier writes were rolled back where possible: ${failure.message}",
