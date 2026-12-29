@@ -61,6 +61,19 @@ class ProjectIndexLogicTest {
     }
 
     @Test
+    fun prefersExactPathBeforeExtensionFallbacks() {
+        val sources = listOf(
+            SourceSummary("src/Main.kt", listOf("import ./Widget"), emptyList())
+        )
+        val paths = listOf("src/Widget.kt", "src/Widget", "src/Main.kt")
+
+        assertEquals(
+            listOf(ImportEdge("src/Main.kt", "src/Widget", "import ./Widget")),
+            buildImportRelationships(sources, paths)
+        )
+    }
+
+    @Test
     fun symbolLookupExtractsKindsSortsNamesAndKeepsDifferentFiles() {
         val sources = listOf(
             SourceSummary("z/Second.kt", emptyList(), listOf("class Zebra", "fun alpha()")),
