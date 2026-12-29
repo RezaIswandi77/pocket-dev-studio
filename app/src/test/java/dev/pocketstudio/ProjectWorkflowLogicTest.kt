@@ -1,5 +1,10 @@
 package dev.pocketstudio
 
+import dev.pocketstudio.core.project.ImportEdge
+import dev.pocketstudio.core.project.ManifestInfo
+import dev.pocketstudio.core.project.ProjectIndex
+import dev.pocketstudio.core.project.SourceSummary
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
