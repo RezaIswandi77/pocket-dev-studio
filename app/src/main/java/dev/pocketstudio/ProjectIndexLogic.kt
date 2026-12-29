@@ -4,6 +4,9 @@ internal data class SourceSummary(val path: String, val imports: List<String>, v
 internal data class ImportEdge(val fromPath: String, val toPath: String, val importText: String)
 
 internal fun buildImportRelationships(sources: List<SourceSummary>, sourcePaths: List<String>): List<ImportEdge> {
+    // Resolve candidate paths through a hash set instead of scanning every indexed
+    // path for every import. Preserve the suffix list order as resolution priority.
+    val availablePaths = sourcePaths.toHashSet()
     val edges = mutableListOf<ImportEdge>()
     sources.forEach { source ->
         source.imports.forEach { raw ->
@@ -38,7 +41,7 @@ internal fun buildImportRelationships(sources: List<SourceSummary>, sourcePaths:
             val base = normalized.joinToString("/")
             val suffixes = listOf("", ".kt", ".kts", ".java", ".js", ".jsx", ".ts", ".tsx", ".py", ".go", ".rs", ".php", ".dart", ".swift", ".c", ".cpp", ".h", "/index.js", "/index.ts", "/index.tsx", "/__init__.py")
             val match = suffixes.firstNotNullOfOrNull { suffix ->
-                sourcePaths.firstOrNull { it == base + suffix }
+                (base + suffix).takeIf { it in availablePaths }
             }
             if (match != null && match != source.path) edges.add(ImportEdge(source.path, match, raw))
         }
