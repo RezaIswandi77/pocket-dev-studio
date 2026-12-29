@@ -1954,6 +1954,9 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
     val extensionCounts = linkedMapOf<String, Int>()
     val foundNames = linkedSetOf<String>()
     val manifestFiles = mutableListOf<Pair<String, DocumentFile>>()
+    // Keep the DocumentFile handles discovered during traversal so later source
+    // reads do not enumerate the same SAF directories again for every path.
+    val filesByPath = HashMap<String, DocumentFile>(600)
     val supportedManifests = setOf(
         "package.json", "tsconfig.json", "build.gradle", "build.gradle.kts",
         "settings.gradle", "settings.gradle.kts", "pom.xml", "requirements.txt",
@@ -1986,6 +1989,7 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
             } else {
                 val path = if (prefix.isEmpty()) name else prefix + "/" + name
                 indexed.add(path)
+                filesByPath[path] = child
                 val extension = name.substringAfterLast('.', "").lowercase().ifBlank { "[no extension]" }
                 extensionCounts[extension] = (extensionCounts[extension] ?: 0) + 1
                 foundNames.add(name.lowercase())
@@ -2075,7 +2079,7 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
     var totalSourceBytes = 0
     val sourceContexts = sourceCandidates.mapNotNull { path ->
         if (totalSourceBytes >= 512 * 1024) return@mapNotNull null
-        val file = findDocumentFile(root, path) ?: return@mapNotNull null
+        val file = filesByPath[path] ?: return@mapNotNull null
         val limit = minOf(16 * 1024, 512 * 1024 - totalSourceBytes)
         val bytes = runCatching {
             resolver.openInputStream(file.uri)?.use { input ->
