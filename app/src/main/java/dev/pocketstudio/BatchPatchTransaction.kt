@@ -50,7 +50,10 @@ internal fun <T> applyReviewedBatchPatches(
             attempted.add(Triple(target, patch, original))
             access.write(target, patch.replacement)
         }
-    } catch (failure: Throwable) {
+    } catch (failure: Exception) {
+        // Do not catch JVM Errors (for example OutOfMemoryError or AssertionError).
+        // CancellationException is also an Exception; this synchronous adapter
+        // does not suspend, so cancellation is not expected during provider I/O.
         val rollbackErrors = mutableListOf<String>()
         attempted.asReversed().forEach { (target, patch, original) ->
             runCatching { access.write(target, original) }
