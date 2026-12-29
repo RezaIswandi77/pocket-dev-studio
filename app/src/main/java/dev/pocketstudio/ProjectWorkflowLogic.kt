@@ -1,5 +1,7 @@
 package dev.pocketstudio
 
+import dev.pocketstudio.core.project.ProjectIndex
+
 internal data class AgentTaskStep(val title: String, val detail: String)
 internal data class AgentTaskPlan(
     val goal: String,
