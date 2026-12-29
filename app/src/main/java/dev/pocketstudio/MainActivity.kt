@@ -1,5 +1,11 @@
 package dev.pocketstudio
 
+import dev.pocketstudio.core.project.ManifestInfo
+import dev.pocketstudio.core.project.ProjectIndex
+import dev.pocketstudio.core.project.ProjectScanBudget
+import dev.pocketstudio.core.project.SourceSummary
+import dev.pocketstudio.core.project.ImportEdge
+
 import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
@@ -55,16 +61,6 @@ private data class EditorDocument(
     val dirty: Boolean = false
 )
 
-internal data class ManifestInfo(val path: String, val summary: List<String>)
-internal data class ProjectIndex(
-    val files: List<String>,
-    val extensionCounts: Map<String, Int>,
-    val indicators: List<String>,
-    val manifests: List<ManifestInfo>,
-    val sourceContexts: List<SourceSummary>,
-    val importEdges: List<ImportEdge>,
-    val truncated: Boolean
-)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
