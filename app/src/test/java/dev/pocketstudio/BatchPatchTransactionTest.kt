@@ -12,6 +12,7 @@ class BatchPatchTransactionTest {
         val writes = mutableListOf<Pair<String, String>>()
         var failWritePath: String? = null
         var failRollbackPath: String? = null
+        var failWithErrorPath: String? = null
         private var writeFailureTriggered = false
 
         override fun resolve(path: String): String? = path.takeIf(files::containsKey)
@@ -19,6 +20,9 @@ class BatchPatchTransactionTest {
         override fun read(target: String): String? = files[target]
 
         override fun write(target: String, content: String) {
+            if (target == failWithErrorPath && content.startsWith("new-")) {
+                throw AssertionError("simulated fatal error")
+            }
             if (target == failWritePath && content.startsWith("new-") && !writeFailureTriggered) {
                 writeFailureTriggered = true
                 files[target] = "partial"
@@ -122,5 +126,24 @@ class BatchPatchTransactionTest {
         }
 
         assertTrue(access.writes.isEmpty())
+    }
+
+    @Test
+    fun doesNotCatchJvmErrorsAsRecoverableWriteFailures() {
+        val access = FakeAccess(mapOf("a.kt" to "old-a"))
+        access.failWithErrorPath = "a.kt"
+
+        try {
+            applyReviewedBatchPatches(
+                listOf(patch("a.kt", "old-a", "new-a")),
+                access
+            )
+            fail("Expected fatal JVM error to propagate")
+        } catch (expected: AssertionError) {
+            assertEquals("simulated fatal error", expected.message)
+        }
+
+        assertTrue(access.writes.isEmpty())
+        assertEquals("old-a", access.files["a.kt"])
     }
 }
