@@ -5,6 +5,8 @@ import dev.pocketstudio.core.project.ProjectIndex
 import dev.pocketstudio.core.project.ProjectScanBudget
 import dev.pocketstudio.core.project.SourceSummary
 import dev.pocketstudio.core.project.ImportEdge
+import dev.pocketstudio.core.project.buildImportRelationships
+import dev.pocketstudio.core.project.buildSymbolLookup
 
 import android.net.Uri
 import android.content.Intent
