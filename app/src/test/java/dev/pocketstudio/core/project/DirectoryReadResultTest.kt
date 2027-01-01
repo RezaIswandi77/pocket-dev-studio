@@ -9,9 +9,12 @@ import org.junit.Test
 class DirectoryReadResultTest {
     @Test
     fun emptyDirectoryIsAValidSuccessfulResult() {
-        val result = readDirectorySafely { emptyList<String>() }
-        assertTrue(result is DirectoryReadResult.Success)
-        assertEquals(emptyList<String>(), (result as DirectoryReadResult.Success).entries.entries)
+        val result = entriesForProjectScan(
+            "src/empty",
+            readDirectorySafely { ProjectScanDirectory(emptyList<String>(), truncated = false) }
+        ) { }
+        assertTrue(result.entries.isEmpty())
+        assertTrue(!result.truncated)
     }
 
     @Test
@@ -61,6 +64,6 @@ class DirectoryReadResultTest {
     fun successfulEntriesArePreserved() {
         val entries = listOf("A.kt", "B.kt")
         val result = readDirectorySafely { entries }
-        assertEquals(entries, (result as DirectoryReadResult.Success).entries.entries)
+        assertEquals(entries, (result as DirectoryReadResult.Success).entries)
     }
 }

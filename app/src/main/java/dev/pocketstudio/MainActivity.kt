@@ -3,6 +3,7 @@ package dev.pocketstudio
 import dev.pocketstudio.core.project.ManifestInfo
 import dev.pocketstudio.core.project.ProjectIndex
 import dev.pocketstudio.core.project.ProjectScanIssue
+import dev.pocketstudio.core.project.ProjectScanDirectory
 import dev.pocketstudio.core.project.entriesForProjectScan
 import dev.pocketstudio.core.project.readDirectorySafely
 import dev.pocketstudio.core.project.ProjectScanBudget
@@ -2279,7 +2280,7 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
         if (remaining <= 0) return@mapNotNull null
         val limit = minOf(12 * 1024, remaining)
         val bytes = runCatching {
-            resolver.openInputStream(file.uri)?.use { input ->
+            resolver.openInputStream(fileUri)?.use { input ->
                 val buffer = ByteArray(limit)
                 var used = 0
                 while (used < limit) {
@@ -2342,7 +2343,7 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
         val fileUri = filesByPath[path] ?: return@mapNotNull null
         val limit = minOf(16 * 1024, 512 * 1024 - totalSourceBytes)
         val bytes = runCatching {
-            resolver.openInputStream(file.uri)?.use { input ->
+            resolver.openInputStream(fileUri)?.use { input ->
                 val buffer = ByteArray(limit)
                 var used = 0
                 while (used < limit) {
