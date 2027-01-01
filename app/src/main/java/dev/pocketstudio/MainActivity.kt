@@ -119,6 +119,7 @@ fun main() {
     var showSearch by remember { mutableStateOf(false) }
     var showProjectFiles by remember { mutableStateOf(false) }
     var projectRoot by remember { mutableStateOf<DocumentFile?>(null) }
+    var projectRootName by remember { mutableStateOf<String?>(null) }
     var currentFolder by remember { mutableStateOf<DocumentFile?>(null) }
     var currentFolderName by remember { mutableStateOf<String?>(null) }
     var currentFolderCanWrite by remember { mutableStateOf(false) }
@@ -289,12 +290,14 @@ fun main() {
                             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                 android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         )
-                        DocumentFile.fromTreeUri(context, uri)
+                        val root = DocumentFile.fromTreeUri(context, uri)
                             ?: error("Cannot access selected folder")
+                        root to (root.name ?: "Project")
                     }
                 }
-                result.onSuccess { root ->
+                result.onSuccess { (root, rootName) ->
                     projectRoot = root
+                    projectRootName = rootName
                     folderStack.clear()
                     folderStack.add(root)
                     runCatching { refreshProjectFolder(root) }
@@ -985,7 +988,7 @@ $stderr
                         HorizontalDivider()
                         Text("Project Intelligence", style = MaterialTheme.typography.titleLarge)
                         Text("Build a lightweight project index locally. It records file paths and language/configuration hints; it does not upload or modify source files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(projectRoot?.name?.let { "Project: " + it } ?: "Open a project folder first using the folder icon.")
+                        Text(projectRootName?.let { "Project: " + it } ?: "Open a project folder first using the folder icon.")
                         Button(
                             onClick = {
                                 val root = projectRoot
@@ -1869,7 +1872,7 @@ $stderr
         if (projectAction == "create_file" || projectAction == "create_folder" || projectAction == "rename") {
             val action = projectAction
             AlertDialog(
-                onDismissRequest = { projectAction = null; projectTarget = null },
+                onDismissRequest = { projectAction = null; projectTarget = null; projectTargetName = null },
                 title = {
                     Text(when (action) {
                         "create_file" -> "Create file"
@@ -1935,8 +1938,7 @@ $stderr
                                     }
                                 }
                                 result.onSuccess { (operation, uri, resultingName) ->
-                                    runCatching { refreshProjectFolder(folder) }
-                                        .onFailure { status = "Operation completed, but folder refresh failed: ${it.message}" }
+                                    val refreshError = runCatching { refreshProjectFolder(folder) }.exceptionOrNull()
                                     when (operation) {
                                         "create_file" -> {
                                             if (uri != null) {
@@ -1958,11 +1960,15 @@ $stderr
                                             status = "Renamed to: $resultingName"
                                         }
                                     }
+                                    if (refreshError != null) {
+                                        status += "; folder refresh failed: ${refreshError.message}"
+                                    }
                                 }.onFailure { status = "Project operation failed: ${it.message}" }
                             }
                         }
                         projectAction = null
                         projectTarget = null
+                        projectTargetName = null
                     }) { Text("Save") }
                 },
                 dismissButton = {
@@ -1974,7 +1980,7 @@ $stderr
         if (projectAction == "delete") {
             val target = projectTarget
             AlertDialog(
-                onDismissRequest = { projectAction = null; projectTarget = null },
+                onDismissRequest = { projectAction = null; projectTarget = null; projectTargetName = null },
                 title = { Text("Delete item?") },
                 text = { Text("This permanently deletes ${projectTargetName ?: "the selected item"} from the selected project folder. This cannot be undone.") },
                 confirmButton = {
@@ -2001,14 +2007,18 @@ $stderr
                                         documents.add(EditorDocument("welcome", "welcome.kt", TextFieldValue("")))
                                     }
                                     if (removed.any { it.id == selectedId }) selectedId = documents.first().id
-                                    runCatching { refreshProjectFolder(folder) }
-                                        .onFailure { status = "Deleted item, but folder refresh failed: ${it.message}" }
-                                    status = "Deleted: $itemName"
+                                    val refreshError = runCatching { refreshProjectFolder(folder) }.exceptionOrNull()
+                                    status = if (refreshError == null) {
+                                        "Deleted: $itemName"
+                                    } else {
+                                        "Deleted: $itemName; folder refresh failed: ${refreshError.message}"
+                                    }
                                 }.onFailure { status = "Delete failed: ${it.message}" }
                             }
                         }
                         projectAction = null
                         projectTarget = null
+                        projectTargetName = null
                     }) { Text("Delete") }
                 },
                 dismissButton = {
