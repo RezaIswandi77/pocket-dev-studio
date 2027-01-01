@@ -40,7 +40,7 @@ The application is currently a single Gradle module (`:app`). The following logi
 - `SourceDiff.kt`: bounded line-diff calculation.
 - `TermuxResultService.kt`: Android service receiving Termux results.
 
-The Compose workspace and several application/platform responsibilities still reside in `MainActivity.kt`. The intended incremental package boundaries and migration rules are recorded in [ADR 0002](./decisions/0002-incremental-architecture-boundaries.md). Target package names in that decision are a migration plan, not a description of packages already implemented.
+The Compose workspace and several application/platform responsibilities still reside in `MainActivity.kt`. The intended incremental package boundaries and migration rules are recorded in [ADR 0002](./decisions/0002-incremental-architecture-boundaries.md). SAF write and replacement limitations are recorded in [ADR 0003](./decisions/0003-saf-write-atomicity.md). Target package names in that decision are a migration plan, not a description of packages already implemented.
 
 ## Core boundaries
 
@@ -127,6 +127,7 @@ These limits are implementation safeguards, not performance guarantees across al
 - The task planner is not an autonomous agent or model.
 - The app does not bundle a local language model.
 - Storage-provider behavior varies; some operations may be rejected.
+- SAF does not provide a portable atomic-replace contract for arbitrary providers. A failed direct write may leave the destination partially modified; see [ADR 0003](./decisions/0003-saf-write-atomicity.md).
 - Android storage URIs are not automatically converted into Termux paths.
 
 ## Verification priorities
