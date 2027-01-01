@@ -49,7 +49,7 @@ class DirectoryReadResultTest {
     @Test
     fun failedNestedEnumerationRecordsAnIssueAndKeepsPartialScanPossible() {
         val issues = mutableListOf<ProjectScanIssue>()
-        val entries = entriesForProjectScan(
+        val entries = entriesForProjectScan<String>(
             "src/generated",
             DirectoryReadResult.Failure(IllegalStateException("permission denied")),
             issues::add
