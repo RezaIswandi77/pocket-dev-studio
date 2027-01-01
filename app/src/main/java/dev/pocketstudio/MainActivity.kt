@@ -103,7 +103,15 @@ private fun queryProjectDirectory(
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
         DocumentsContract.Document.COLUMN_MIME_TYPE
     )
-    val entries = ArrayList<ProjectIndexChild>(minOf(maxEntries, 64))
+    val ordering = compareBy<ProjectIndexChild> { !it.isDirectory }
+        .thenBy { it.name.lowercase() }
+        .thenBy { it.uri.toString() }
+    // Keep only the best K entries while consuming the provider cursor. This
+    // preserves directories-first ordering without materializing every child.
+    val selected = java.util.PriorityQueue<ProjectIndexChild>(
+        maxOf(1, minOf(maxEntries, 64)),
+        ordering.reversed()
+    )
     var truncated = false
     val cursor = resolver.query(childrenUri, projection, null, null, null)
         ?: throw IOException("Storage provider returned no cursor while listing this folder")
@@ -113,19 +121,26 @@ private fun queryProjectDirectory(
         val mimeColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
         while (rows.moveToNext()) {
             checkCancellation()
-            if (entries.size >= maxEntries) {
-                truncated = true
-                break
-            }
             val documentId = rows.getString(idColumn)
                 ?: throw IOException("Storage provider returned a child without a document ID")
             val name = rows.getString(nameColumn) ?: continue
             val mimeType = rows.getString(mimeColumn)
             val childUri = DocumentsContract.buildDocumentUriUsingTree(directoryUri, documentId)
-            entries.add(ProjectIndexChild(name, childUri, mimeType == DocumentsContract.Document.MIME_TYPE_DIR))
+            val child = ProjectIndexChild(name, childUri, mimeType == DocumentsContract.Document.MIME_TYPE_DIR)
+            if (maxEntries == 0) {
+                truncated = true
+            } else if (selected.size < maxEntries) {
+                selected.add(child)
+            } else {
+                truncated = true
+                if (ordering.compare(child, selected.peek()) < 0) {
+                    selected.poll()
+                    selected.add(child)
+                }
+            }
         }
     }
-    return ProjectScanDirectory(entries, truncated)
+    return ProjectScanDirectory(selected.toList().sortedWith(ordering), truncated)
 }
 
 
