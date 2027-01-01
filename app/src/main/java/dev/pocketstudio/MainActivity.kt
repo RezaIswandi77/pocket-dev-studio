@@ -126,6 +126,7 @@ fun main() {
     val folderStack = remember { mutableStateListOf<DocumentFile>() }
     val projectFiles = remember { mutableStateListOf<ProjectFileEntry>() }
     var pendingSaveId by remember { mutableStateOf<String?>(null) }
+    var savingDocumentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var projectAction by remember { mutableStateOf<String?>(null) }
     var projectName by remember { mutableStateOf("") }
     var projectTarget by remember { mutableStateOf<DocumentFile?>(null) }
@@ -319,9 +320,11 @@ fun main() {
                 status = "Save failed: document no longer exists"
             } else {
                 val textSnapshot = doc.value.text
-                scope.launch {
-                    status = "Saving document..."
-                    val result = withContext(Dispatchers.IO) {
+                if (id !in savingDocumentIds) scope.launch {
+                    savingDocumentIds = savingDocumentIds + id
+                    try {
+                        status = "Saving document..."
+                        val result = withContext(Dispatchers.IO) {
                         runCatching {
                             context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
                                 it.write(textSnapshot)
@@ -341,7 +344,10 @@ fun main() {
                         } else {
                             "Saved previous version; newer edits remain unsaved"
                         }
-                    }.onFailure { status = "Save failed: ${it.message}" }
+                        }.onFailure { status = "Save failed: ${it.message}" }
+                    } finally {
+                        savingDocumentIds = savingDocumentIds - id
+                    }
                 }
             }
         }
@@ -356,9 +362,12 @@ fun main() {
             saveAs.launch(doc.name)
             return
         }
+        if (doc.id in savingDocumentIds) return
         val textSnapshot = doc.value.text
         scope.launch {
-            status = "Saving ${doc.name}..."
+            savingDocumentIds = savingDocumentIds + doc.id
+            try {
+                status = "Saving ${doc.name}..."
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
@@ -378,8 +387,11 @@ fun main() {
                 } else {
                     "Saved previous version; newer edits remain unsaved"
                 }
-            }.onFailure {
-                status = "Save failed; use Save As. ${it.message}"
+                }.onFailure {
+                    status = "Save failed; use Save As. ${it.message}"
+                }
+            } finally {
+                savingDocumentIds = savingDocumentIds - doc.id
             }
         }
     }
@@ -410,7 +422,12 @@ fun main() {
                         IconButton(onClick = { openFile.launch(arrayOf("*/*")) }) {
                             Icon(Icons.Default.Add, contentDescription = "Open file")
                         }
-                        IconButton(onClick = { saveActive() }, enabled = active != null) {
+                        IconButton(
+                            onClick = { saveActive() },
+                            enabled = active != null &&
+                                active.id !in savingDocumentIds &&
+                                pendingSaveId != active.id
+                        ) {
                             Icon(Icons.Default.Save, contentDescription = "Save")
                         }
                     }
