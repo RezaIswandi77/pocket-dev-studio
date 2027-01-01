@@ -20,6 +20,8 @@ internal class ProjectScanBudget(
         return true
     }
 
+    fun remainingEntries(): Int = (maxEntries - processedEntries).coerceAtLeast(0)
+
     fun takeEntries(available: Int): Int {
         val allowed = minOf(available.coerceAtLeast(0), maxEntries - processedEntries)
         processedEntries += allowed

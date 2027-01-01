@@ -10,6 +10,8 @@ internal data class ManifestInfo(val path: String, val summary: List<String>)
  */
 internal data class ProjectScanIssue(val directoryPath: String, val message: String)
 
+internal data class ProjectScanDirectory<T>(val entries: List<T>, val truncated: Boolean)
+
 internal data class ProjectIndex(
     val files: List<String>,
     val extensionCounts: Map<String, Int>,

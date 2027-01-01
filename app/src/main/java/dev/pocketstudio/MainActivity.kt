@@ -12,6 +12,8 @@ import dev.pocketstudio.core.project.buildImportRelationships
 import dev.pocketstudio.core.project.buildSymbolLookup
 
 import android.net.Uri
+import android.content.ContentResolver
+import android.provider.DocumentsContract
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -81,6 +84,48 @@ private data class ProjectFolderListing(
     val canWrite: Boolean,
     val entries: List<ProjectFileEntry>
 )
+
+private data class ProjectIndexChild(val name: String, val uri: Uri, val isDirectory: Boolean)
+
+private fun queryProjectDirectory(
+    resolver: ContentResolver,
+    directoryUri: Uri,
+    maxEntries: Int,
+    checkCancellation: () -> Unit
+): ProjectScanDirectory<ProjectIndexChild> {
+    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+        directoryUri,
+        DocumentsContract.getDocumentId(directoryUri)
+    )
+    val projection = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE
+    )
+    val entries = ArrayList<ProjectIndexChild>(minOf(maxEntries, 64))
+    var truncated = false
+    val cursor = resolver.query(childrenUri, projection, null, null, null)
+        ?: throw IOException("Storage provider returned no cursor while listing this folder")
+    cursor.use { rows ->
+        val idColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        val nameColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val mimeColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+        while (rows.moveToNext()) {
+            checkCancellation()
+            if (entries.size >= maxEntries) {
+                truncated = true
+                break
+            }
+            val documentId = rows.getString(idColumn)
+                ?: throw IOException("Storage provider returned a child without a document ID")
+            val name = rows.getString(nameColumn) ?: continue
+            val mimeType = rows.getString(mimeColumn)
+            val childUri = DocumentsContract.buildDocumentUriUsingTree(directoryUri, documentId)
+            entries.add(ProjectIndexChild(name, childUri, mimeType == DocumentsContract.Document.MIME_TYPE_DIR))
+        }
+    }
+    return ProjectScanDirectory(entries, truncated)
+}
 
 
 /**
@@ -2096,7 +2141,7 @@ private fun prepareBatchFilePatches(
         val file = findDocumentFile(root, proposal.path)
             ?: error("Target file not found: ${proposal.path}")
         if (!file.isFile) error("Target is not a file: ${proposal.path}")
-        val original = resolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+        val original = resolver.openInputStream(fileUri)?.bufferedReader()?.use { it.readText() }
             ?: error("Cannot read target: ${proposal.path}")
         BatchFilePatch(proposal.path, proposal.content, original)
     }
@@ -2123,7 +2168,7 @@ private fun buildContextBundle(
         val file = findDocumentFile(root, path) ?: return@forEach
         val limit = minOf(maxFileBytes, remaining)
         val bytes = runCatching {
-            resolver.openInputStream(file.uri)?.use { input ->
+            resolver.openInputStream(fileUri)?.use { input ->
                 val buffer = ByteArray(limit)
                 var used = 0
                 while (used < limit) {
@@ -2153,10 +2198,10 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
     val indexed = mutableListOf<String>()
     val extensionCounts = linkedMapOf<String, Int>()
     val foundNames = linkedSetOf<String>()
-    val manifestFiles = mutableListOf<Pair<String, DocumentFile>>()
+    val manifestFiles = mutableListOf<Pair<String, Uri>>()
     // Keep the DocumentFile handles discovered during traversal so later source
     // reads do not enumerate the same SAF directories again for every path.
-    val filesByPath = HashMap<String, DocumentFile>(600)
+    val filesByPath = HashMap<String, Uri>(600)
     val supportedManifests = setOf(
         "package.json", "tsconfig.json", "build.gradle", "build.gradle.kts",
         "settings.gradle", "settings.gradle.kts", "pom.xml", "requirements.txt",
@@ -2167,47 +2212,52 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
     val scanIssues = mutableListOf<ProjectScanIssue>()
     val scanBudget = ProjectScanBudget()
 
-    fun visit(directory: DocumentFile, prefix: String, depth: Int) {
+    fun visit(directoryUri: Uri, prefix: String, depth: Int) {
         scanContext.ensureActive()
         if (depth > 10 || indexed.size >= 600 || !scanBudget.enterDirectory()) {
             truncated = true
             return
         }
-        val listedChildren = entriesForProjectScan(
+        val directoryListing = entriesForProjectScan(
             directoryPath = prefix,
-            result = readDirectorySafely { directory.listFiles().toList() }
+            result = readDirectorySafely {
+                queryProjectDirectory(resolver, directoryUri, scanBudget.remainingEntries()) {
+                    scanContext.ensureActive()
+                }
+            }
         ) { issue ->
             scanIssues.add(issue)
             truncated = true
         }
         scanContext.ensureActive()
-        val allowedChildren = scanBudget.takeEntries(listedChildren.size)
-        if (allowedChildren < listedChildren.size) truncated = true
-        val children = listedChildren.take(allowedChildren)
-            .sortedWith(compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() })
+        if (directoryListing.truncated) truncated = true
+        val allowedChildren = scanBudget.takeEntries(directoryListing.entries.size)
+        if (allowedChildren < directoryListing.entries.size) truncated = true
+        val children = directoryListing.entries.take(allowedChildren)
+            .sortedWith(compareBy<ProjectIndexChild> { !it.isDirectory }.thenBy { it.name.lowercase() })
         for (child in children) {
             scanContext.ensureActive()
             if (indexed.size >= 600) {
                 truncated = true
                 break
             }
-            val name = child.name ?: continue
+            val name = child.name
             if (child.isDirectory) {
                 if (name !in ignoredDirectories && !name.startsWith(".")) {
-                    visit(child, if (prefix.isEmpty()) name else prefix + "/" + name, depth + 1)
+                    visit(child.uri, if (prefix.isEmpty()) name else prefix + "/" + name, depth + 1)
                 }
             } else {
                 val path = if (prefix.isEmpty()) name else prefix + "/" + name
                 indexed.add(path)
-                filesByPath[path] = child
+                filesByPath[path] = child.uri
                 val extension = name.substringAfterLast('.', "").lowercase().ifBlank { "[no extension]" }
                 extensionCounts[extension] = (extensionCounts[extension] ?: 0) + 1
                 foundNames.add(name.lowercase())
-                if (name.lowercase() in supportedManifests) manifestFiles.add(path to child)
+                if (name.lowercase() in supportedManifests) manifestFiles.add(path to child.uri)
             }
         }
     }
-    visit(root, "", 0)
+    visit(root.uri, "", 0)
     val indicators = mutableListOf<String>()
     if ("package.json" in foundNames) indicators.add("Node.js / JavaScript project (package.json found)")
     if ("tsconfig.json" in foundNames) indicators.add("TypeScript configuration found")
@@ -2223,8 +2273,8 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
     if (indicators.isEmpty()) indicators.add("No common project manifest detected; inspect the indexed paths.")
 
     var totalManifestBytes = 0
-    val manifests = manifestFiles.take(12).mapNotNull { (path, file) ->
-        val fileName = file.name.orEmpty()
+    val manifests = manifestFiles.take(12).mapNotNull { (path, fileUri) ->
+        val fileName = path.substringAfterLast('/')
         val remaining = 48 * 1024 - totalManifestBytes
         if (remaining <= 0) return@mapNotNull null
         val limit = minOf(12 * 1024, remaining)
@@ -2289,7 +2339,7 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
     var totalSourceBytes = 0
     val sourceContexts = sourceCandidates.mapNotNull { path ->
         if (totalSourceBytes >= 512 * 1024) return@mapNotNull null
-        val file = filesByPath[path] ?: return@mapNotNull null
+        val fileUri = filesByPath[path] ?: return@mapNotNull null
         val limit = minOf(16 * 1024, 512 * 1024 - totalSourceBytes)
         val bytes = runCatching {
             resolver.openInputStream(file.uri)?.use { input ->

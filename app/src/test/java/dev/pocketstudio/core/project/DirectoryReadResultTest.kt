@@ -11,7 +11,7 @@ class DirectoryReadResultTest {
     fun emptyDirectoryIsAValidSuccessfulResult() {
         val result = readDirectorySafely { emptyList<String>() }
         assertTrue(result is DirectoryReadResult.Success)
-        assertEquals(emptyList<String>(), (result as DirectoryReadResult.Success).entries)
+        assertEquals(emptyList<String>(), (result as DirectoryReadResult.Success).entries.entries)
     }
 
     @Test
@@ -36,7 +36,7 @@ class DirectoryReadResultTest {
     fun failedRootEnumerationAbortsTheScan() {
         val failure = IllegalStateException("root unavailable")
         try {
-            entriesForProjectScan("", DirectoryReadResult.Failure(failure)) { }
+            entriesForProjectScan<String>("", DirectoryReadResult.Failure(failure)) { }
             throw AssertionError("A failed root listing must abort indexing")
         } catch (actual: IllegalStateException) {
             assertSame(failure, actual.cause)
@@ -52,7 +52,8 @@ class DirectoryReadResultTest {
             issues::add
         )
 
-        assertTrue(entries.isEmpty())
+        assertTrue(entries.entries.isEmpty())
+        assertTrue(entries.truncated)
         assertEquals(listOf(ProjectScanIssue("src/generated", "permission denied")), issues)
     }
 
@@ -60,6 +61,6 @@ class DirectoryReadResultTest {
     fun successfulEntriesArePreserved() {
         val entries = listOf("A.kt", "B.kt")
         val result = readDirectorySafely { entries }
-        assertEquals(entries, (result as DirectoryReadResult.Success).entries)
+        assertEquals(entries, (result as DirectoryReadResult.Success).entries.entries)
     }
 }

@@ -102,9 +102,9 @@ internal fun buildSymbolLookup(sources: List<SourceSummary>): List<SymbolEntry> 
  */
 internal fun <T> entriesForProjectScan(
     directoryPath: String,
-    result: DirectoryReadResult<T>,
+    result: DirectoryReadResult<ProjectScanDirectory<T>>,
     onIssue: (ProjectScanIssue) -> Unit
-): List<T> {
+): ProjectScanDirectory<T> {
     return when (result) {
         is DirectoryReadResult.Success -> result.entries
         is DirectoryReadResult.Failure -> {
@@ -112,7 +112,7 @@ internal fun <T> entriesForProjectScan(
                 throw IllegalStateException("Unable to enumerate the selected project folder", result.cause)
             }
             onIssue(ProjectScanIssue(directoryPath, result.cause.message ?: result.cause.javaClass.simpleName))
-            emptyList()
+            ProjectScanDirectory(emptyList(), truncated = true)
         }
     }
 }
