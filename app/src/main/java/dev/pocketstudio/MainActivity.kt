@@ -55,6 +55,19 @@ private data class EditorDocument(
     val dirty: Boolean = false
 )
 
+private data class ProjectFileEntry(
+    val document: DocumentFile,
+    val name: String,
+    val uri: Uri,
+    val isDirectory: Boolean
+)
+
+private data class ProjectFolderListing(
+    val name: String,
+    val canWrite: Boolean,
+    val entries: List<ProjectFileEntry>
+)
+
 internal data class ManifestInfo(val path: String, val summary: List<String>)
 internal data class ProjectIndex(
     val files: List<String>,
@@ -107,12 +120,15 @@ fun main() {
     var showProjectFiles by remember { mutableStateOf(false) }
     var projectRoot by remember { mutableStateOf<DocumentFile?>(null) }
     var currentFolder by remember { mutableStateOf<DocumentFile?>(null) }
+    var currentFolderName by remember { mutableStateOf<String?>(null) }
+    var currentFolderCanWrite by remember { mutableStateOf(false) }
     val folderStack = remember { mutableStateListOf<DocumentFile>() }
-    val projectFiles = remember { mutableStateListOf<DocumentFile>() }
+    val projectFiles = remember { mutableStateListOf<ProjectFileEntry>() }
     var pendingSaveId by remember { mutableStateOf<String?>(null) }
     var projectAction by remember { mutableStateOf<String?>(null) }
     var projectName by remember { mutableStateOf("") }
     var projectTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var projectTargetName by remember { mutableStateOf<String?>(null) }
     var terminalCommand by remember { mutableStateOf("pwd") }
     var verificationCommands by remember { mutableStateOf<List<String>>(emptyList()) }
     var gitStagePaths by remember { mutableStateOf("") }
@@ -159,15 +175,30 @@ fun main() {
     val scope = rememberCoroutineScope()
 
     suspend fun refreshProjectFolder(folder: DocumentFile) {
-        val children = withContext(Dispatchers.IO) {
-            folder.listFiles().sortedWith(
-                compareBy<DocumentFile> { !it.isDirectory }
-                    .thenBy { it.name?.lowercase().orEmpty() }
+        val listing = withContext(Dispatchers.IO) {
+            val entries = folder.listFiles().mapNotNull { child ->
+                val name = child.name ?: return@mapNotNull null
+                ProjectFileEntry(
+                    document = child,
+                    name = name,
+                    uri = child.uri,
+                    isDirectory = child.isDirectory
+                )
+            }.sortedWith(
+                compareBy<ProjectFileEntry> { !it.isDirectory }
+                    .thenBy { it.name.lowercase() }
+            )
+            ProjectFolderListing(
+                name = folder.name ?: "Project files",
+                canWrite = folder.canWrite(),
+                entries = entries
             )
         }
         currentFolder = folder
+        currentFolderName = listing.name
+        currentFolderCanWrite = listing.canWrite
         projectFiles.clear()
-        projectFiles.addAll(children)
+        projectFiles.addAll(listing.entries)
     }
 
     fun updateDocument(id: String, transform: (EditorDocument) -> EditorDocument) {
@@ -258,24 +289,20 @@ fun main() {
                             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                 android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         )
-                        val root = DocumentFile.fromTreeUri(context, uri)
+                        DocumentFile.fromTreeUri(context, uri)
                             ?: error("Cannot access selected folder")
-                        val children = root.listFiles().sortedWith(
-                            compareBy<DocumentFile> { !it.isDirectory }
-                                .thenBy { it.name?.lowercase().orEmpty() }
-                        )
-                        root to children
                     }
                 }
-                result.onSuccess { (root, children) ->
+                result.onSuccess { root ->
                     projectRoot = root
                     folderStack.clear()
                     folderStack.add(root)
-                    currentFolder = root
-                    projectFiles.clear()
-                    projectFiles.addAll(children)
-                    showProjectFiles = true
-                    status = "Project folder opened"
+                    runCatching { refreshProjectFolder(root) }
+                        .onSuccess {
+                            showProjectFiles = true
+                            status = "Project folder opened"
+                        }
+                        .onFailure { status = "Folder open failed: ${it.message}" }
                 }.onFailure { status = "Folder open failed: ${it.message}" }
             }
         }
@@ -1755,7 +1782,7 @@ $stderr
         if (showProjectFiles) {
             AlertDialog(
                 onDismissRequest = { showProjectFiles = false },
-                title = { Text(currentFolder?.name ?: projectRoot?.name ?: "Project files") },
+                title = { Text(currentFolderName ?: "Project files") },
                 text = {
                     Column(
                         Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
@@ -1766,7 +1793,7 @@ $stderr
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(currentFolder?.name ?: "Project root", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            Text(currentFolderName ?: "Project root", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             TextButton(
                                 enabled = folderStack.size > 1,
                                 onClick = {
@@ -1785,11 +1812,11 @@ $stderr
                             TextButton(onClick = {
                                 projectName = ""
                                 projectAction = "create_file"
-                            }, enabled = currentFolder?.canWrite() == true) { Text("+ File") }
+                            }, enabled = currentFolderCanWrite) { Text("+ File") }
                             TextButton(onClick = {
                                 projectName = ""
                                 projectAction = "create_folder"
-                            }, enabled = currentFolder?.canWrite() == true) { Text("+ Folder") }
+                            }, enabled = currentFolderCanWrite) { Text("+ Folder") }
                         }
                         if (projectFiles.isEmpty()) Text("This folder is empty.")
                         projectFiles.forEach { file ->
@@ -1801,8 +1828,8 @@ $stderr
                                     onClick = {
                                         if (file.isDirectory) {
                                             scope.launch {
-                                                runCatching { refreshProjectFolder(file) }
-                                                    .onSuccess { folderStack.add(file) }
+                                                runCatching { refreshProjectFolder(file.document) }
+                                                    .onSuccess { folderStack.add(file.document) }
                                                     .onFailure { status = "Folder open failed: ${it.message}" }
                                             }
                                         } else {
@@ -1813,20 +1840,22 @@ $stderr
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        (if (file.isDirectory) "📁  " else "📄  ") + (file.name ?: "Unnamed item"),
+                                        (if (file.isDirectory) "📁  " else "📄  ") + file.name,
                                         modifier = Modifier.fillMaxWidth(),
                                         maxLines = 1
                                     )
                                 }
                                 TextButton(onClick = {
-                                    projectTarget = file
-                                    projectName = file.name.orEmpty()
+                                    projectTarget = file.document
+                                    projectTargetName = file.name
+                                    projectName = file.name
                                     projectAction = "rename"
-                                }, enabled = currentFolder?.canWrite() == true) { Text("Rename") }
+                                }, enabled = currentFolderCanWrite) { Text("Rename") }
                                 TextButton(onClick = {
-                                    projectTarget = file
+                                    projectTarget = file.document
+                                    projectTargetName = file.name
                                     projectAction = "delete"
-                                }, enabled = currentFolder?.canWrite() == true) { Text("Delete") }
+                                }, enabled = currentFolderCanWrite) { Text("Delete") }
                             }
                         }
                     }
@@ -1947,7 +1976,7 @@ $stderr
             AlertDialog(
                 onDismissRequest = { projectAction = null; projectTarget = null },
                 title = { Text("Delete item?") },
-                text = { Text("This permanently deletes ${target?.name ?: "the selected item"} from the selected project folder. This cannot be undone.") },
+                text = { Text("This permanently deletes ${projectTargetName ?: "the selected item"} from the selected project folder. This cannot be undone.") },
                 confirmButton = {
                     TextButton(onClick = {
                         val folder = currentFolder
