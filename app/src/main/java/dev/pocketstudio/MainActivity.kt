@@ -41,6 +41,7 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,6 +79,20 @@ internal data class ProjectIndex(
     val importEdges: List<ImportEdge>,
     val truncated: Boolean
 )
+
+
+/**
+ * Captures ordinary suspend-operation failures without converting coroutine cancellation into a failure result.
+ */
+internal suspend fun <T> runCatchingSuspend(block: suspend () -> T): Result<T> {
+    return try {
+        Result.success(block())
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        Result.failure(failure)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -301,7 +316,7 @@ fun main() {
                     projectRootName = rootName
                     folderStack.clear()
                     folderStack.add(root)
-                    runCatching { refreshProjectFolder(root) }
+                    runCatchingSuspend { refreshProjectFolder(root) }
                         .onSuccess {
                             showProjectFiles = true
                             status = "Project folder opened"
@@ -1822,7 +1837,7 @@ $stderr
                                     if (folderStack.size > 1) {
                                         val parent = folderStack[folderStack.lastIndex - 1]
                                         scope.launch {
-                                            runCatching { refreshProjectFolder(parent) }
+                                            runCatchingSuspend { refreshProjectFolder(parent) }
                                                 .onSuccess { folderStack.removeAt(folderStack.lastIndex) }
                                                 .onFailure { status = "Folder refresh failed: ${it.message}" }
                                         }
@@ -1850,7 +1865,7 @@ $stderr
                                     onClick = {
                                         if (file.isDirectory) {
                                             scope.launch {
-                                                runCatching { refreshProjectFolder(file.document) }
+                                                runCatchingSuspend { refreshProjectFolder(file.document) }
                                                     .onSuccess { folderStack.add(file.document) }
                                                     .onFailure { status = "Folder open failed: ${it.message}" }
                                             }
@@ -1957,7 +1972,7 @@ $stderr
                                     }
                                 }
                                 result.onSuccess { (operation, uri, resultingName) ->
-                                    val refreshError = runCatching { refreshProjectFolder(folder) }.exceptionOrNull()
+                                    val refreshError = runCatchingSuspend { refreshProjectFolder(folder) }.exceptionOrNull()
                                     when (operation) {
                                         "create_file" -> {
                                             if (uri != null) {
@@ -2026,7 +2041,7 @@ $stderr
                                         documents.add(EditorDocument("welcome", "welcome.kt", TextFieldValue("")))
                                     }
                                     if (removed.any { it.id == selectedId }) selectedId = documents.first().id
-                                    val refreshError = runCatching { refreshProjectFolder(folder) }.exceptionOrNull()
+                                    val refreshError = runCatchingSuspend { refreshProjectFolder(folder) }.exceptionOrNull()
                                     status = if (refreshError == null) {
                                         "Deleted: $itemName"
                                     } else {
