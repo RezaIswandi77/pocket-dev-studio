@@ -52,6 +52,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1029,14 +1031,23 @@ $stderr
                                     isIndexingProject = true
                                     projectIndex = null
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) { runCatching { buildProjectIndex(root, context.contentResolver) } }
-                                        result.onSuccess {
-                                            projectIndex = it
-                                            status = "Indexed " + it.files.size + " project files"
-                                        }.onFailure {
-                                            status = "Project indexing failed: " + it.message
+                                        try {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatchingSuspend { buildProjectIndex(root, context.contentResolver) }
+                                            }
+                                            result.onSuccess { index ->
+                                                projectIndex = index
+                                                status = if (index.scanIssues.isEmpty()) {
+                                                    "Indexed ${index.files.size} project files"
+                                                } else {
+                                                    "Indexed ${index.files.size} project files; ${index.scanIssues.size} folder(s) could not be read"
+                                                }
+                                            }.onFailure {
+                                                status = "Project indexing failed: " + it.message
+                                            }
+                                        } finally {
+                                            isIndexingProject = false
                                         }
-                                        isIndexingProject = false
                                     }
                                 }
                             },
@@ -1046,7 +1057,20 @@ $stderr
                         projectIndex?.let { index ->
                             HorizontalDivider()
                             Text("Index summary", style = MaterialTheme.typography.titleMedium)
-                            Text(index.files.size.toString() + " files indexed" + if (index.truncated) " · scan limit reached" else "")
+                            Text(index.files.size.toString() + " files indexed" + if (index.truncated) " · scan incomplete or limit reached" else "")
+                            if (index.scanIssues.isNotEmpty()) {
+                                Text("Some folders could not be indexed:", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                                index.scanIssues.take(5).forEach { issue ->
+                                    Text(
+                                        (issue.directoryPath.ifBlank { "." }) + ": " + issue.message,
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                if (index.scanIssues.size > 5) {
+                                    Text("And ${index.scanIssues.size - 5} more folder errors.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                             Text("Languages and file types", style = MaterialTheme.typography.titleSmall)
                             index.extensionCounts.entries.sortedByDescending { it.value }.take(10).forEach { item ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -2121,7 +2145,8 @@ private fun buildContextBundle(
     return output.toString()
 }
 
-private fun buildProjectIndex(root: DocumentFile, resolver: android.content.ContentResolver): ProjectIndex {
+private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.content.ContentResolver): ProjectIndex {
+    val scanContext = currentCoroutineContext()
     val indexed = mutableListOf<String>()
     val extensionCounts = linkedMapOf<String, Int>()
     val foundNames = linkedSetOf<String>()
@@ -2136,19 +2161,33 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
     )
     val ignoredDirectories = setOf("node_modules", ".git", "build", ".gradle", ".idea", ".next", "dist", "vendor")
     var truncated = false
+    val scanIssues = mutableListOf<ProjectScanIssue>()
     val scanBudget = ProjectScanBudget()
 
     fun visit(directory: DocumentFile, prefix: String, depth: Int) {
+        scanContext.ensureActive()
         if (depth > 10 || indexed.size >= 600 || !scanBudget.enterDirectory()) {
             truncated = true
             return
         }
-        val listedChildren = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
+        val listedChildren = when (val listing = readDirectorySafely { directory.listFiles().toList() }) {
+            is DirectoryReadResult.Success -> listing.entries
+            is DirectoryReadResult.Failure -> {
+                if (prefix.isEmpty()) {
+                    throw IllegalStateException("Unable to enumerate the selected project folder", listing.cause)
+                }
+                scanIssues.add(ProjectScanIssue(prefix, listing.cause.message ?: listing.cause.javaClass.simpleName))
+                truncated = true
+                return
+            }
+        }
+        scanContext.ensureActive()
         val allowedChildren = scanBudget.takeEntries(listedChildren.size)
         if (allowedChildren < listedChildren.size) truncated = true
         val children = listedChildren.take(allowedChildren)
             .sortedWith(compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() })
         for (child in children) {
+            scanContext.ensureActive()
             if (indexed.size >= 600) {
                 truncated = true
                 break
@@ -2274,7 +2313,7 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
         if (imports.isEmpty() && declarations.isEmpty()) null else SourceSummary(path, imports, declarations)
     }
     val importEdges = buildImportRelationships(sourceContexts, sourceCandidates)
-    return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, importEdges, truncated)
+    return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, importEdges, truncated, scanIssues)
 }
 
 private fun findDocumentFile(root: DocumentFile, relativePath: String): DocumentFile? {
