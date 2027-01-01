@@ -1,4 +1,4 @@
-package dev.pocketstudio
+package dev.pocketstudio.core.project
 
 /**
  * Bounds work performed while traversing a user-selected project tree.

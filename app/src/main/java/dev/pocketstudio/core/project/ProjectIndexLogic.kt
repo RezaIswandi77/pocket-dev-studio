@@ -1,4 +1,4 @@
-package dev.pocketstudio
+package dev.pocketstudio.core.project
 
 internal data class SourceSummary(val path: String, val imports: List<String>, val declarations: List<String>)
 internal data class ImportEdge(val fromPath: String, val toPath: String, val importText: String)

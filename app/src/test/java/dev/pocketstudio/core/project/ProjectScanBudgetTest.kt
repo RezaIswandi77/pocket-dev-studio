@@ -1,4 +1,4 @@
-package dev.pocketstudio
+package dev.pocketstudio.core.project
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
