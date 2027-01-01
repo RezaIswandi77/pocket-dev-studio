@@ -2,6 +2,10 @@ package dev.pocketstudio
 
 import dev.pocketstudio.core.project.ManifestInfo
 import dev.pocketstudio.core.project.ProjectIndex
+import dev.pocketstudio.core.project.ProjectScanIssue
+import dev.pocketstudio.core.project.ProjectScanDirectory
+import dev.pocketstudio.core.project.entriesForProjectScan
+import dev.pocketstudio.core.project.readDirectorySafely
 import dev.pocketstudio.core.project.ProjectScanBudget
 import dev.pocketstudio.core.project.SourceSummary
 import dev.pocketstudio.core.project.ImportEdge
@@ -9,6 +13,8 @@ import dev.pocketstudio.core.project.buildImportRelationships
 import dev.pocketstudio.core.project.buildSymbolLookup
 
 import android.net.Uri
+import android.content.ContentResolver
+import android.provider.DocumentsContract
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -47,11 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -76,6 +85,63 @@ private data class ProjectFolderListing(
     val canWrite: Boolean,
     val entries: List<ProjectFileEntry>
 )
+
+private data class ProjectIndexChild(val name: String, val uri: Uri, val isDirectory: Boolean)
+
+private fun queryProjectDirectory(
+    resolver: ContentResolver,
+    directoryUri: Uri,
+    maxEntries: Int,
+    checkCancellation: () -> Unit
+): ProjectScanDirectory<ProjectIndexChild> {
+    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+        directoryUri,
+        DocumentsContract.getDocumentId(directoryUri)
+    )
+    val projection = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE
+    )
+    val ordering = compareBy<ProjectIndexChild> { !it.isDirectory }
+        .thenBy { it.name.lowercase() }
+        .thenBy { it.uri.toString() }
+    // Keep only the best K entries while consuming the provider cursor. This
+    // preserves directories-first ordering without materializing every child.
+    val selected = java.util.PriorityQueue<ProjectIndexChild>(
+        maxOf(1, minOf(maxEntries, 64)),
+        ordering.reversed()
+    )
+    var truncated = false
+    val cursor = resolver.query(childrenUri, projection, null, null, null)
+        ?: throw IOException("Storage provider returned no cursor while listing this folder")
+    cursor.use { rows ->
+        val idColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        val nameColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val mimeColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+        while (rows.moveToNext()) {
+            checkCancellation()
+            val documentId = rows.getString(idColumn)
+                ?: throw IOException("Storage provider returned a child without a document ID")
+            val name = rows.getString(nameColumn) ?: continue
+            val mimeType = rows.getString(mimeColumn)
+            val childUri = DocumentsContract.buildDocumentUriUsingTree(directoryUri, documentId)
+            val child = ProjectIndexChild(name, childUri, mimeType == DocumentsContract.Document.MIME_TYPE_DIR)
+            if (maxEntries == 0) {
+                truncated = true
+            } else if (selected.size < maxEntries) {
+                selected.add(child)
+            } else {
+                truncated = true
+                if (ordering.compare(child, selected.peek()) < 0) {
+                    selected.poll()
+                    selected.add(child)
+                }
+            }
+        }
+    }
+    return ProjectScanDirectory(selected.toList().sortedWith(ordering), truncated)
+}
 
 
 /**
@@ -1029,14 +1095,23 @@ $stderr
                                     isIndexingProject = true
                                     projectIndex = null
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) { runCatching { buildProjectIndex(root, context.contentResolver) } }
-                                        result.onSuccess {
-                                            projectIndex = it
-                                            status = "Indexed " + it.files.size + " project files"
-                                        }.onFailure {
-                                            status = "Project indexing failed: " + it.message
+                                        try {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatchingSuspend { buildProjectIndex(root, context.contentResolver) }
+                                            }
+                                            result.onSuccess { index ->
+                                                projectIndex = index
+                                                status = if (index.scanIssues.isEmpty()) {
+                                                    "Indexed ${index.files.size} project files"
+                                                } else {
+                                                    "Indexed ${index.files.size} project files; ${index.scanIssues.size} folder(s) could not be read"
+                                                }
+                                            }.onFailure {
+                                                status = "Project indexing failed: " + it.message
+                                            }
+                                        } finally {
+                                            isIndexingProject = false
                                         }
-                                        isIndexingProject = false
                                     }
                                 }
                             },
@@ -1046,7 +1121,20 @@ $stderr
                         projectIndex?.let { index ->
                             HorizontalDivider()
                             Text("Index summary", style = MaterialTheme.typography.titleMedium)
-                            Text(index.files.size.toString() + " files indexed" + if (index.truncated) " · scan limit reached" else "")
+                            Text(index.files.size.toString() + " files indexed" + if (index.truncated) " · scan incomplete or limit reached" else "")
+                            if (index.scanIssues.isNotEmpty()) {
+                                Text("Some folders could not be indexed:", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                                index.scanIssues.take(5).forEach { issue ->
+                                    Text(
+                                        (issue.directoryPath.ifBlank { "." }) + ": " + issue.message,
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                if (index.scanIssues.size > 5) {
+                                    Text("And ${index.scanIssues.size - 5} more folder errors.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                             Text("Languages and file types", style = MaterialTheme.typography.titleSmall)
                             index.extensionCounts.entries.sortedByDescending { it.value }.take(10).forEach { item ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -2069,7 +2157,7 @@ private fun prepareBatchFilePatches(
         val file = findDocumentFile(root, proposal.path)
             ?: error("Target file not found: ${proposal.path}")
         if (!file.isFile) error("Target is not a file: ${proposal.path}")
-        val original = resolver.openInputStream(file.uri)?.bufferedReader()?.use { it.readText() }
+        val original = resolver.openInputStream(fileUri)?.bufferedReader()?.use { it.readText() }
             ?: error("Cannot read target: ${proposal.path}")
         BatchFilePatch(proposal.path, proposal.content, original)
     }
@@ -2096,7 +2184,7 @@ private fun buildContextBundle(
         val file = findDocumentFile(root, path) ?: return@forEach
         val limit = minOf(maxFileBytes, remaining)
         val bytes = runCatching {
-            resolver.openInputStream(file.uri)?.use { input ->
+            resolver.openInputStream(fileUri)?.use { input ->
                 val buffer = ByteArray(limit)
                 var used = 0
                 while (used < limit) {
@@ -2121,14 +2209,15 @@ private fun buildContextBundle(
     return output.toString()
 }
 
-private fun buildProjectIndex(root: DocumentFile, resolver: android.content.ContentResolver): ProjectIndex {
+private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.content.ContentResolver): ProjectIndex {
+    val scanContext = currentCoroutineContext()
     val indexed = mutableListOf<String>()
     val extensionCounts = linkedMapOf<String, Int>()
     val foundNames = linkedSetOf<String>()
-    val manifestFiles = mutableListOf<Pair<String, DocumentFile>>()
-    // Keep the DocumentFile handles discovered during traversal so later source
-    // reads do not enumerate the same SAF directories again for every path.
-    val filesByPath = HashMap<String, DocumentFile>(600)
+    val manifestFiles = mutableListOf<Pair<String, Uri>>()
+    // Keep discovered document URIs so later source reads do not enumerate
+    // the same SAF directories again for every path.
+    val filesByPath = HashMap<String, Uri>(600)
     val supportedManifests = setOf(
         "package.json", "tsconfig.json", "build.gradle", "build.gradle.kts",
         "settings.gradle", "settings.gradle.kts", "pom.xml", "requirements.txt",
@@ -2136,40 +2225,55 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
     )
     val ignoredDirectories = setOf("node_modules", ".git", "build", ".gradle", ".idea", ".next", "dist", "vendor")
     var truncated = false
+    val scanIssues = mutableListOf<ProjectScanIssue>()
     val scanBudget = ProjectScanBudget()
 
-    fun visit(directory: DocumentFile, prefix: String, depth: Int) {
-        if (depth > 10 || indexed.size >= 600 || !scanBudget.enterDirectory()) {
+    fun visit(directoryUri: Uri, prefix: String, depth: Int) {
+        scanContext.ensureActive()
+        if (depth > 10 || indexed.size >= 600 || scanBudget.remainingEntries() == 0 || !scanBudget.enterDirectory()) {
             truncated = true
             return
         }
-        val listedChildren = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
-        val allowedChildren = scanBudget.takeEntries(listedChildren.size)
-        if (allowedChildren < listedChildren.size) truncated = true
-        val children = listedChildren.take(allowedChildren)
-            .sortedWith(compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() })
+        val directoryListing = entriesForProjectScan(
+            directoryPath = prefix,
+            result = readDirectorySafely {
+                queryProjectDirectory(resolver, directoryUri, scanBudget.remainingEntries()) {
+                    scanContext.ensureActive()
+                }
+            }
+        ) { issue ->
+            scanIssues.add(issue)
+            truncated = true
+        }
+        scanContext.ensureActive()
+        if (directoryListing.truncated) truncated = true
+        val allowedChildren = scanBudget.takeEntries(directoryListing.entries.size)
+        if (allowedChildren < directoryListing.entries.size) truncated = true
+        val children = directoryListing.entries.take(allowedChildren)
+            .sortedWith(compareBy<ProjectIndexChild> { !it.isDirectory }.thenBy { it.name.lowercase() })
         for (child in children) {
+            scanContext.ensureActive()
             if (indexed.size >= 600) {
                 truncated = true
                 break
             }
-            val name = child.name ?: continue
+            val name = child.name
             if (child.isDirectory) {
                 if (name !in ignoredDirectories && !name.startsWith(".")) {
-                    visit(child, if (prefix.isEmpty()) name else prefix + "/" + name, depth + 1)
+                    visit(child.uri, if (prefix.isEmpty()) name else prefix + "/" + name, depth + 1)
                 }
             } else {
                 val path = if (prefix.isEmpty()) name else prefix + "/" + name
                 indexed.add(path)
-                filesByPath[path] = child
+                filesByPath[path] = child.uri
                 val extension = name.substringAfterLast('.', "").lowercase().ifBlank { "[no extension]" }
                 extensionCounts[extension] = (extensionCounts[extension] ?: 0) + 1
                 foundNames.add(name.lowercase())
-                if (name.lowercase() in supportedManifests) manifestFiles.add(path to child)
+                if (name.lowercase() in supportedManifests) manifestFiles.add(path to child.uri)
             }
         }
     }
-    visit(root, "", 0)
+    visit(root.uri, "", 0)
     val indicators = mutableListOf<String>()
     if ("package.json" in foundNames) indicators.add("Node.js / JavaScript project (package.json found)")
     if ("tsconfig.json" in foundNames) indicators.add("TypeScript configuration found")
@@ -2185,13 +2289,13 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
     if (indicators.isEmpty()) indicators.add("No common project manifest detected; inspect the indexed paths.")
 
     var totalManifestBytes = 0
-    val manifests = manifestFiles.take(12).mapNotNull { (path, file) ->
-        val fileName = file.name.orEmpty()
+    val manifests = manifestFiles.take(12).mapNotNull { (path, fileUri) ->
+        val fileName = path.substringAfterLast('/')
         val remaining = 48 * 1024 - totalManifestBytes
         if (remaining <= 0) return@mapNotNull null
         val limit = minOf(12 * 1024, remaining)
         val bytes = runCatching {
-            resolver.openInputStream(file.uri)?.use { input ->
+            resolver.openInputStream(fileUri)?.use { input ->
                 val buffer = ByteArray(limit)
                 var used = 0
                 while (used < limit) {
@@ -2251,10 +2355,10 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
     var totalSourceBytes = 0
     val sourceContexts = sourceCandidates.mapNotNull { path ->
         if (totalSourceBytes >= 512 * 1024) return@mapNotNull null
-        val file = filesByPath[path] ?: return@mapNotNull null
+        val fileUri = filesByPath[path] ?: return@mapNotNull null
         val limit = minOf(16 * 1024, 512 * 1024 - totalSourceBytes)
         val bytes = runCatching {
-            resolver.openInputStream(file.uri)?.use { input ->
+            resolver.openInputStream(fileUri)?.use { input ->
                 val buffer = ByteArray(limit)
                 var used = 0
                 while (used < limit) {
@@ -2274,7 +2378,7 @@ private fun buildProjectIndex(root: DocumentFile, resolver: android.content.Cont
         if (imports.isEmpty() && declarations.isEmpty()) null else SourceSummary(path, imports, declarations)
     }
     val importEdges = buildImportRelationships(sourceContexts, sourceCandidates)
-    return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, importEdges, truncated)
+    return ProjectIndex(indexed, extensionCounts, indicators, manifests, sourceContexts, importEdges, truncated, scanIssues)
 }
 
 private fun findDocumentFile(root: DocumentFile, relativePath: String): DocumentFile? {

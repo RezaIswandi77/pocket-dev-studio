@@ -3,9 +3,9 @@ package dev.pocketstudio.core.project
 /**
  * Bounds work performed while traversing a user-selected project tree.
  *
- * DocumentFile.listFiles() materializes the provider's child array, so this
- * budget bounds traversal and processing after enumeration, not provider-side
- * allocation. Depth remains a separate limit at the traversal call site.
+ * The scanner consumes provider cursors row-by-row and asks for no more than the
+ * remaining entry allowance. This bounds the app-side child list; provider-side
+ * buffering remains outside the app's control. Depth is a separate traversal limit.
  */
 internal class ProjectScanBudget(
     private val maxDirectories: Int = 400,
@@ -19,6 +19,8 @@ internal class ProjectScanBudget(
         visitedDirectories++
         return true
     }
+
+    fun remainingEntries(): Int = (maxEntries - processedEntries).coerceAtLeast(0)
 
     fun takeEntries(available: Int): Int {
         val allowed = minOf(available.coerceAtLeast(0), maxEntries - processedEntries)

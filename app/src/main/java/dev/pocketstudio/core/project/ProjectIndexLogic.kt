@@ -1,5 +1,27 @@
 package dev.pocketstudio.core.project
 
+import java.util.concurrent.CancellationException
+
+internal sealed class DirectoryReadResult<out T> {
+    data class Success<T>(val entries: List<T>) : DirectoryReadResult<T>()
+    data class Failure(val cause: Exception) : DirectoryReadResult<Nothing>()
+}
+
+/**
+ * Preserves the distinction between an empty directory and an enumeration failure.
+ * Cancellation is control flow and must never be converted into an ordinary failure.
+ */
+internal fun <T> readDirectorySafely(read: () -> List<T>): DirectoryReadResult<T> {
+    return try {
+        DirectoryReadResult.Success(read())
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        DirectoryReadResult.Failure(failure)
+    }
+}
+
+
 internal data class SourceSummary(val path: String, val imports: List<String>, val declarations: List<String>)
 internal data class ImportEdge(val fromPath: String, val toPath: String, val importText: String)
 
@@ -71,4 +93,26 @@ internal fun buildSymbolLookup(sources: List<SourceSummary>): List<SymbolEntry> 
         }
     }.distinctBy { Triple(it.name, it.kind, it.path) }
         .sortedWith(compareBy<SymbolEntry> { it.name.lowercase() }.thenBy { it.path.lowercase() })
+}
+
+/**
+ * Converts a directory read result into entries for traversal. A failed root
+ * enumeration aborts the scan; a failed nested enumeration is recorded so the
+ * caller can retain an explicitly partial index.
+ */
+internal fun <T> entriesForProjectScan(
+    directoryPath: String,
+    result: DirectoryReadResult<ProjectScanDirectory<T>>,
+    onIssue: (ProjectScanIssue) -> Unit
+): ProjectScanDirectory<T> {
+    return when (result) {
+        is DirectoryReadResult.Success -> result.entries
+        is DirectoryReadResult.Failure -> {
+            if (directoryPath.isBlank()) {
+                throw IllegalStateException("Unable to enumerate the selected project folder", result.cause)
+            }
+            onIssue(ProjectScanIssue(directoryPath, result.cause.message ?: result.cause.javaClass.simpleName))
+            ProjectScanDirectory(emptyList(), truncated = true)
+        }
+    }
 }
