@@ -40,7 +40,7 @@ The application is currently a single Gradle module (`:app`). The following logi
 - `SourceDiff.kt`: bounded line-diff calculation.
 - `TermuxResultService.kt`: Android service receiving Termux results.
 
-The Compose workspace and several application/platform responsibilities still reside in `MainActivity.kt`. The intended incremental package boundaries and migration rules are recorded in [ADR 0002](./decisions/0002-incremental-architecture-boundaries.md). SAF write and replacement limitations are recorded in [ADR 0003](./decisions/0003-saf-write-atomicity.md). Target package names in that decision are a migration plan, not a description of packages already implemented.
+The Compose workspace and several application/platform responsibilities still reside in `MainActivity.kt`. The intended incremental package boundaries and migration rules are recorded in [ADR 0002](./decisions/0002-incremental-architecture-boundaries.md). SAF write and replacement limitations are recorded in [ADR 0003](./decisions/0003-saf-write-atomicity.md); local-data backup exclusions are recorded in [ADR 0004](./decisions/0004-private-data-backup-policy.md). Target package names in that decision are a migration plan, not a description of packages already implemented.
 
 ## Core boundaries
 
@@ -102,6 +102,7 @@ These limits are implementation safeguards, not performance guarantees across al
 ## Trust and safety boundaries
 
 ### Local operations
+- Editor drafts, terminal state, and AI provider preferences are stored in app-private SharedPreferences and excluded from Android cloud backup and device transfer by explicit rules. Unsaved drafts and provider settings therefore do not migrate through Android backup; see [ADR 0004](./decisions/0004-private-data-backup-policy.md).
 - Project indexing and context construction are read-only.
 - File changes require explicit review and approval.
 - The app re-reads targets before writing to detect changes after review.
