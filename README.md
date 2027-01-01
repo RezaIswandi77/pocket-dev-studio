@@ -34,6 +34,7 @@ The project explores how much of a useful development workflow can run directly 
 
 - [ADR 0001 — Bounded Context and Human-Approved File Changes](docs/decisions/0001-bounded-context-and-reviewed-execution.md) — why project inspection is bounded, AI transmission is explicit, file changes require review, and Termux commands require confirmation.
 - [Architecture Notes](docs/ARCHITECTURE.md) — system boundaries, data flow, constraints, and verification priorities.
+- [ADR 0004 — Private Workspace Backup Policy](docs/decisions/0004-private-data-backup-policy.md) — why editor drafts and provider preferences are excluded from Android backup and device transfer.
 
 
 
@@ -190,7 +191,7 @@ The API key is encrypted with Android Keystore (AES-GCM); ciphertext and IV are 
 
 The target class is Android phones with approximately 4 GB RAM and limited free storage. The app does not bundle a language model. Any future on-device inference must use separately selected model files and be benchmarked for memory, latency, storage, and thermal behavior before being treated as usable.
 
-File operations depend on the selected Android storage provider. Some providers may reject create, rename, or delete operations. Draft recovery is stored in app-private SharedPreferences and is a recovery copy, not a replacement for saving the original file.
+File operations depend on the selected Android storage provider. Some providers may reject create, rename, or delete operations. Draft recovery is stored in app-private SharedPreferences and is a recovery copy, not a replacement for saving the original file. Drafts, terminal state, and AI provider preferences are excluded from Android cloud backup and device transfer; unsaved drafts and provider settings will not be restored through Android backup. Save important work to the selected project storage.
 
 ### Termux requirements
 
