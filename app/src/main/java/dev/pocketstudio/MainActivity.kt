@@ -2,6 +2,9 @@ package dev.pocketstudio
 
 import dev.pocketstudio.core.project.ManifestInfo
 import dev.pocketstudio.core.project.ProjectIndex
+import dev.pocketstudio.core.project.ProjectScanIssue
+import dev.pocketstudio.core.project.entriesForProjectScan
+import dev.pocketstudio.core.project.readDirectorySafely
 import dev.pocketstudio.core.project.ProjectScanBudget
 import dev.pocketstudio.core.project.SourceSummary
 import dev.pocketstudio.core.project.ImportEdge
