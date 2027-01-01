@@ -316,37 +316,39 @@ fun main() {
         val id = pendingSaveId
         if (uri != null && id != null) {
             val doc = documents.firstOrNull { it.id == id }
-            if (doc == null) {
-                status = "Save failed: document no longer exists"
-            } else {
-                val textSnapshot = doc.value.text
-                if (id !in savingDocumentIds) scope.launch {
-                    savingDocumentIds = savingDocumentIds + id
-                    try {
-                        status = "Saving document..."
-                        val result = withContext(Dispatchers.IO) {
-                        runCatching {
-                            context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
-                                it.write(textSnapshot)
-                            } ?: error("Cannot write file")
-                            DocumentFile.fromSingleUri(context, uri)?.name ?: doc.name
-                        }
-                    }
-                    result.onSuccess { name ->
-                        val latest = documents.firstOrNull { it.id == id }
-                        if (latest != null) {
-                            updateDocument(id) {
-                                it.copy(name = name, uri = uri, dirty = it.value.text != textSnapshot)
+            when {
+                doc == null -> status = "Save failed: document no longer exists"
+                id in savingDocumentIds -> status = "A save is already in progress for this document"
+                else -> {
+                    val textSnapshot = doc.value.text
+                    scope.launch {
+                        savingDocumentIds = savingDocumentIds + id
+                        try {
+                            status = "Saving document..."
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+                                        it.write(textSnapshot)
+                                    } ?: error("Cannot write file")
+                                    DocumentFile.fromSingleUri(context, uri)?.name ?: doc.name
+                                }
                             }
+                            result.onSuccess { name ->
+                                val latest = documents.firstOrNull { it.id == id }
+                                if (latest != null) {
+                                    updateDocument(id) {
+                                        it.copy(name = name, uri = uri, dirty = it.value.text != textSnapshot)
+                                    }
+                                }
+                                status = when {
+                                    latest == null -> "Saved: $name (editor tab was closed)"
+                                    latest.value.text == textSnapshot -> "Saved: $name"
+                                    else -> "Saved previous version; newer edits remain unsaved"
+                                }
+                            }.onFailure { status = "Save failed: ${it.message}" }
+                        } finally {
+                            savingDocumentIds = savingDocumentIds - id
                         }
-                        status = if (latest?.value?.text == textSnapshot) {
-                            "Saved: $name"
-                        } else {
-                            "Saved previous version; newer edits remain unsaved"
-                        }
-                        }.onFailure { status = "Save failed: ${it.message}" }
-                    } finally {
-                        savingDocumentIds = savingDocumentIds - id
                     }
                 }
             }
@@ -368,25 +370,25 @@ fun main() {
             savingDocumentIds = savingDocumentIds + doc.id
             try {
                 status = "Saving ${doc.name}..."
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
-                        it.write(textSnapshot)
-                    } ?: error("Cannot write file")
-                }
-            }
-            result.onSuccess {
-                val latest = documents.firstOrNull { it.id == doc.id }
-                if (latest != null) {
-                    updateDocument(doc.id) {
-                        it.copy(dirty = it.value.text != textSnapshot)
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+                            it.write(textSnapshot)
+                        } ?: error("Cannot write file")
                     }
                 }
-                status = if (latest?.value?.text == textSnapshot) {
-                    "Saved: ${doc.name}"
-                } else {
-                    "Saved previous version; newer edits remain unsaved"
-                }
+                result.onSuccess {
+                    val latest = documents.firstOrNull { it.id == doc.id }
+                    if (latest != null) {
+                        updateDocument(doc.id) {
+                            it.copy(dirty = it.value.text != textSnapshot)
+                        }
+                    }
+                    status = when {
+                        latest == null -> "Saved file; editor tab was closed"
+                        latest.value.text == textSnapshot -> "Saved: ${doc.name}"
+                        else -> "Saved previous version; newer edits remain unsaved"
+                    }
                 }.onFailure {
                     status = "Save failed; use Save As. ${it.message}"
                 }
