@@ -49,6 +49,7 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,6 +64,32 @@ private data class EditorDocument(
     val dirty: Boolean = false
 )
 
+private data class ProjectFileEntry(
+    val document: DocumentFile,
+    val name: String,
+    val uri: Uri,
+    val isDirectory: Boolean
+)
+
+private data class ProjectFolderListing(
+    val name: String,
+    val canWrite: Boolean,
+    val entries: List<ProjectFileEntry>
+)
+
+
+/**
+ * Captures ordinary suspend-operation failures without converting coroutine cancellation into a failure result.
+ */
+internal suspend fun <T> runCatchingSuspend(block: suspend () -> T): Result<T> {
+    return try {
+        Result.success(block())
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        Result.failure(failure)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,13 +131,18 @@ fun main() {
     var showSearch by remember { mutableStateOf(false) }
     var showProjectFiles by remember { mutableStateOf(false) }
     var projectRoot by remember { mutableStateOf<DocumentFile?>(null) }
+    var projectRootName by remember { mutableStateOf<String?>(null) }
     var currentFolder by remember { mutableStateOf<DocumentFile?>(null) }
+    var currentFolderName by remember { mutableStateOf<String?>(null) }
+    var currentFolderCanWrite by remember { mutableStateOf(false) }
     val folderStack = remember { mutableStateListOf<DocumentFile>() }
-    val projectFiles = remember { mutableStateListOf<DocumentFile>() }
+    val projectFiles = remember { mutableStateListOf<ProjectFileEntry>() }
     var pendingSaveId by remember { mutableStateOf<String?>(null) }
+    var savingDocumentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var projectAction by remember { mutableStateOf<String?>(null) }
     var projectName by remember { mutableStateOf("") }
     var projectTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var projectTargetName by remember { mutableStateOf<String?>(null) }
     var terminalCommand by remember { mutableStateOf("pwd") }
     var verificationCommands by remember { mutableStateOf<List<String>>(emptyList()) }
     var gitStagePaths by remember { mutableStateOf("") }
@@ -156,15 +188,31 @@ fun main() {
     var aiProviderStatus by remember { mutableStateOf("API key belum dimasukkan") }
     val scope = rememberCoroutineScope()
 
-    fun refreshProjectFolder(folder: DocumentFile) {
-        currentFolder = folder
-        projectFiles.clear()
-        projectFiles.addAll(
-            folder.listFiles().sortedWith(
-                compareBy<DocumentFile> { !it.isDirectory }
-                    .thenBy { it.name?.lowercase().orEmpty() }
+    suspend fun refreshProjectFolder(folder: DocumentFile) {
+        val listing = withContext(Dispatchers.IO) {
+            val entries = folder.listFiles().mapNotNull { child ->
+                val name = child.name ?: return@mapNotNull null
+                ProjectFileEntry(
+                    document = child,
+                    name = name,
+                    uri = child.uri,
+                    isDirectory = child.isDirectory
+                )
+            }.sortedWith(
+                compareBy<ProjectFileEntry> { !it.isDirectory }
+                    .thenBy { it.name.lowercase() }
             )
-        )
+            ProjectFolderListing(
+                name = folder.name ?: "Project files",
+                canWrite = folder.canWrite(),
+                entries = entries
+            )
+        }
+        currentFolder = folder
+        currentFolderName = listing.name
+        currentFolderCanWrite = listing.canWrite
+        projectFiles.clear()
+        projectFiles.addAll(listing.entries)
     }
 
     fun updateDocument(id: String, transform: (EditorDocument) -> EditorDocument) {
@@ -213,20 +261,31 @@ fun main() {
     }
 
     fun loadUri(uri: Uri) {
-        runCatching {
-            val text = context.contentResolver.openInputStream(uri)?.use { input ->
-                BufferedReader(InputStreamReader(input)).readText()
-            } ?: error("Cannot read selected file")
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
+        scope.launch {
+            status = "Opening document..."
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = context.contentResolver.openInputStream(uri)?.use { input ->
+                        BufferedReader(InputStreamReader(input)).readText()
+                    } ?: error("Cannot read selected file")
+                    val permissionError = runCatching {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri,
+                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                    }.exceptionOrNull()
+                    val name = DocumentFile.fromSingleUri(context, uri)?.name ?: "opened-file"
+                    Triple(name, text, permissionError)
+                }
             }
-            val name = DocumentFile.fromSingleUri(context, uri)?.name ?: "opened-file"
-            addOrSelectDocument(name, text, uri)
-        }.onFailure { status = "Open failed: ${it.message}" }
+            result.onSuccess { (name, text, permissionError) ->
+                addOrSelectDocument(name, text, uri)
+                if (permissionError != null) {
+                    status = "Opened $name, but access may not persist: ${permissionError.message}"
+                }
+            }.onFailure { status = "Open failed: ${it.message}" }
+        }
     }
 
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -235,35 +294,76 @@ fun main() {
 
     val openFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-                projectRoot = DocumentFile.fromTreeUri(context, uri)
-                val root = projectRoot ?: error("Cannot access selected folder")
-                folderStack.clear()
-                folderStack.add(root)
-                refreshProjectFolder(root)
-                showProjectFiles = true
-                status = "Project folder opened"
-            }.onFailure { status = "Folder open failed: ${it.message}" }
+            scope.launch {
+                status = "Opening project folder..."
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri,
+                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                        val root = DocumentFile.fromTreeUri(context, uri)
+                            ?: error("Cannot access selected folder")
+                        root to (root.name ?: "Project")
+                    }
+                }
+                result.onSuccess { (root, rootName) ->
+                    projectRoot = root
+                    projectRootName = rootName
+                    folderStack.clear()
+                    folderStack.add(root)
+                    runCatchingSuspend { refreshProjectFolder(root) }
+                        .onSuccess {
+                            showProjectFiles = true
+                            status = "Project folder opened"
+                        }
+                        .onFailure { status = "Folder open failed: ${it.message}" }
+                }.onFailure { status = "Folder open failed: ${it.message}" }
+            }
         }
     }
 
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val id = pendingSaveId
         if (uri != null && id != null) {
-            runCatching {
-                val doc = documents.firstOrNull { it.id == id } ?: error("Document no longer exists")
-                context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
-                    it.write(doc.value.text)
-                } ?: error("Cannot write file")
-                val name = DocumentFile.fromSingleUri(context, uri)?.name ?: doc.name
-                updateDocument(id) { it.copy(name = name, uri = uri, dirty = false) }
-                status = "Saved: $name"
-            }.onFailure { status = "Save failed: ${it.message}" }
+            val doc = documents.firstOrNull { it.id == id }
+            when {
+                doc == null -> status = "Save failed: document no longer exists"
+                id in savingDocumentIds -> status = "A save is already in progress for this document"
+                else -> {
+                    val textSnapshot = doc.value.text
+                    scope.launch {
+                        savingDocumentIds = savingDocumentIds + id
+                        try {
+                            status = "Saving document..."
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+                                        it.write(textSnapshot)
+                                    } ?: error("Cannot write file")
+                                    DocumentFile.fromSingleUri(context, uri)?.name ?: doc.name
+                                }
+                            }
+                            result.onSuccess { name ->
+                                val latest = documents.firstOrNull { it.id == id }
+                                if (latest != null) {
+                                    updateDocument(id) {
+                                        it.copy(name = name, uri = uri, dirty = it.value.text != textSnapshot)
+                                    }
+                                }
+                                status = when {
+                                    latest == null -> "Saved: $name (editor tab was closed)"
+                                    latest.value.text == textSnapshot -> "Saved: $name"
+                                    else -> "Saved previous version; newer edits remain unsaved"
+                                }
+                            }.onFailure { status = "Save failed: ${it.message}" }
+                        } finally {
+                            savingDocumentIds = savingDocumentIds - id
+                        }
+                    }
+                }
+            }
         }
         pendingSaveId = null
     }
@@ -276,14 +376,37 @@ fun main() {
             saveAs.launch(doc.name)
             return
         }
-        runCatching {
-            context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
-                it.write(doc.value.text)
-            } ?: error("Cannot write file")
-            updateDocument(doc.id) { it.copy(dirty = false) }
-            status = "Saved: ${doc.name}"
-        }.onFailure {
-            status = "Save failed; use Save As. ${it.message}"
+        if (doc.id in savingDocumentIds) return
+        val textSnapshot = doc.value.text
+        scope.launch {
+            savingDocumentIds = savingDocumentIds + doc.id
+            try {
+                status = "Saving ${doc.name}..."
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+                            it.write(textSnapshot)
+                        } ?: error("Cannot write file")
+                    }
+                }
+                result.onSuccess {
+                    val latest = documents.firstOrNull { it.id == doc.id }
+                    if (latest != null) {
+                        updateDocument(doc.id) {
+                            it.copy(dirty = it.value.text != textSnapshot)
+                        }
+                    }
+                    status = when {
+                        latest == null -> "Saved file; editor tab was closed"
+                        latest.value.text == textSnapshot -> "Saved: ${doc.name}"
+                        else -> "Saved previous version; newer edits remain unsaved"
+                    }
+                }.onFailure {
+                    status = "Save failed; use Save As. ${it.message}"
+                }
+            } finally {
+                savingDocumentIds = savingDocumentIds - doc.id
+            }
         }
     }
 
@@ -313,7 +436,12 @@ fun main() {
                         IconButton(onClick = { openFile.launch(arrayOf("*/*")) }) {
                             Icon(Icons.Default.Add, contentDescription = "Open file")
                         }
-                        IconButton(onClick = { saveActive() }, enabled = active != null) {
+                        IconButton(
+                            onClick = { saveActive() },
+                            enabled = active != null &&
+                                active.id !in savingDocumentIds &&
+                                pendingSaveId != active.id
+                        ) {
                             Icon(Icons.Default.Save, contentDescription = "Save")
                         }
                     }
@@ -891,7 +1019,7 @@ $stderr
                         HorizontalDivider()
                         Text("Project Intelligence", style = MaterialTheme.typography.titleLarge)
                         Text("Build a lightweight project index locally. It records file paths and language/configuration hints; it does not upload or modify source files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(projectRoot?.name?.let { "Project: " + it } ?: "Open a project folder first using the folder icon.")
+                        Text(projectRootName?.let { "Project: " + it } ?: "Open a project folder first using the folder icon.")
                         Button(
                             onClick = {
                                 val root = projectRoot
@@ -1688,7 +1816,7 @@ $stderr
         if (showProjectFiles) {
             AlertDialog(
                 onDismissRequest = { showProjectFiles = false },
-                title = { Text(currentFolder?.name ?: projectRoot?.name ?: "Project files") },
+                title = { Text(currentFolderName ?: "Project files") },
                 text = {
                     Column(
                         Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
@@ -1699,13 +1827,17 @@ $stderr
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(currentFolder?.name ?: "Project root", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            Text(currentFolderName ?: "Project root", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             TextButton(
                                 enabled = folderStack.size > 1,
                                 onClick = {
                                     if (folderStack.size > 1) {
-                                        folderStack.removeAt(folderStack.lastIndex)
-                                        refreshProjectFolder(folderStack.last())
+                                        val parent = folderStack[folderStack.lastIndex - 1]
+                                        scope.launch {
+                                            runCatchingSuspend { refreshProjectFolder(parent) }
+                                                .onSuccess { folderStack.removeAt(folderStack.lastIndex) }
+                                                .onFailure { status = "Folder refresh failed: ${it.message}" }
+                                        }
                                     }
                                 }
                             ) { Text("Up") }
@@ -1714,11 +1846,11 @@ $stderr
                             TextButton(onClick = {
                                 projectName = ""
                                 projectAction = "create_file"
-                            }, enabled = currentFolder?.canWrite() == true) { Text("+ File") }
+                            }, enabled = currentFolderCanWrite) { Text("+ File") }
                             TextButton(onClick = {
                                 projectName = ""
                                 projectAction = "create_folder"
-                            }, enabled = currentFolder?.canWrite() == true) { Text("+ Folder") }
+                            }, enabled = currentFolderCanWrite) { Text("+ Folder") }
                         }
                         if (projectFiles.isEmpty()) Text("This folder is empty.")
                         projectFiles.forEach { file ->
@@ -1729,8 +1861,11 @@ $stderr
                                 TextButton(
                                     onClick = {
                                         if (file.isDirectory) {
-                                            folderStack.add(file)
-                                            refreshProjectFolder(file)
+                                            scope.launch {
+                                                runCatchingSuspend { refreshProjectFolder(file.document) }
+                                                    .onSuccess { folderStack.add(file.document) }
+                                                    .onFailure { status = "Folder open failed: ${it.message}" }
+                                            }
                                         } else {
                                             loadUri(file.uri)
                                             showProjectFiles = false
@@ -1739,20 +1874,22 @@ $stderr
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        (if (file.isDirectory) "📁  " else "📄  ") + (file.name ?: "Unnamed item"),
+                                        (if (file.isDirectory) "📁  " else "📄  ") + file.name,
                                         modifier = Modifier.fillMaxWidth(),
                                         maxLines = 1
                                     )
                                 }
                                 TextButton(onClick = {
-                                    projectTarget = file
-                                    projectName = file.name.orEmpty()
+                                    projectTarget = file.document
+                                    projectTargetName = file.name
+                                    projectName = file.name
                                     projectAction = "rename"
-                                }, enabled = currentFolder?.canWrite() == true) { Text("Rename") }
+                                }, enabled = currentFolderCanWrite) { Text("Rename") }
                                 TextButton(onClick = {
-                                    projectTarget = file
+                                    projectTarget = file.document
+                                    projectTargetName = file.name
                                     projectAction = "delete"
-                                }, enabled = currentFolder?.canWrite() == true) { Text("Delete") }
+                                }, enabled = currentFolderCanWrite) { Text("Delete") }
                             }
                         }
                     }
@@ -1766,7 +1903,7 @@ $stderr
         if (projectAction == "create_file" || projectAction == "create_folder" || projectAction == "rename") {
             val action = projectAction
             AlertDialog(
-                onDismissRequest = { projectAction = null; projectTarget = null },
+                onDismissRequest = { projectAction = null; projectTarget = null; projectTargetName = null },
                 title = {
                     Text(when (action) {
                         "create_file" -> "Create file"
@@ -1787,58 +1924,82 @@ $stderr
                     TextButton(onClick = {
                         val folder = currentFolder
                         val name = projectName.trim()
-                        if (folder == null || !folder.canWrite()) {
-                            status = "Folder is not writable"
+                        val target = projectTarget
+                        val oldUri = target?.uri?.toString()
+                        if (folder == null) {
+                            status = "Folder is not available"
                         } else if (name.isBlank() || name == "." || name == ".." || name.contains("/") || name.contains("\\")) {
                             status = "Enter a valid name without path separators"
                         } else {
-                            runCatching {
-                                when (action) {
-                                    "create_file" -> {
-                                        val mime = when (name.substringAfterLast('.', "").lowercase()) {
-                                            "kt" -> "text/x-kotlin"
-                                            "java" -> "text/x-java"
-                                            "js" -> "application/javascript"
-                                            "ts" -> "application/typescript"
-                                            "json" -> "application/json"
-                                            "html" -> "text/html"
-                                            "css" -> "text/css"
-                                            "md" -> "text/markdown"
-                                            else -> "text/plain"
-                                        }
-                                        val created = folder.createFile(mime, name) ?: error("File creation was rejected by storage provider")
-                                        refreshProjectFolder(folder)
-                                        loadUri(created.uri)
-                                        showProjectFiles = false
-                                        status = "Created file: $name"
-                                    }
-                                    "create_folder" -> {
-                                        folder.createDirectory(name) ?: error("Folder creation was rejected by storage provider")
-                                        refreshProjectFolder(folder)
-                                        status = "Created folder: $name"
-                                    }
-                                    "rename" -> {
-                                        val target = projectTarget ?: error("Item no longer exists")
-                                        val oldUri = target.uri.toString()
-                                        if (!target.renameTo(name)) error("Storage provider could not rename this item")
-                                        refreshProjectFolder(folder)
-                                        val renamed = folder.findFile(name) ?: target
-                                        val newName = renamed.name ?: name
-                                        val opened = documents.firstOrNull { it.uri?.toString() == oldUri }
-                                        if (opened != null) {
-                                            val newId = renamed.uri.toString()
-                                            updateDocument(opened.id) {
-                                                it.copy(id = newId, name = newName, uri = renamed.uri)
+                            scope.launch {
+                                status = "Applying project operation..."
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        if (!folder.canWrite()) error("Folder is not writable")
+                                        when (action) {
+                                            "create_file" -> {
+                                                val mime = when (name.substringAfterLast('.', "").lowercase()) {
+                                                    "kt" -> "text/x-kotlin"
+                                                    "java" -> "text/x-java"
+                                                    "js" -> "application/javascript"
+                                                    "ts" -> "application/typescript"
+                                                    "json" -> "application/json"
+                                                    "html" -> "text/html"
+                                                    "css" -> "text/css"
+                                                    "md" -> "text/markdown"
+                                                    else -> "text/plain"
+                                                }
+                                                val created = folder.createFile(mime, name)
+                                                    ?: error("File creation was rejected by storage provider")
+                                                Triple("create_file", created.uri, name)
                                             }
-                                            if (selectedId == opened.id) selectedId = newId
+                                            "create_folder" -> {
+                                                folder.createDirectory(name)
+                                                    ?: error("Folder creation was rejected by storage provider")
+                                                Triple("create_folder", null, name)
+                                            }
+                                            "rename" -> {
+                                                val item = target ?: error("Item no longer exists")
+                                                if (!item.renameTo(name)) error("Storage provider could not rename this item")
+                                                val renamed = folder.findFile(name) ?: item
+                                                Triple("rename", renamed.uri, renamed.name ?: name)
+                                            }
+                                            else -> error("Unsupported project operation")
                                         }
-                                        status = "Renamed to: $newName"
                                     }
                                 }
-                            }.onFailure { status = "Project operation failed: ${it.message}" }
+                                result.onSuccess { (operation, uri, resultingName) ->
+                                    val refreshError = runCatchingSuspend { refreshProjectFolder(folder) }.exceptionOrNull()
+                                    when (operation) {
+                                        "create_file" -> {
+                                            if (uri != null) {
+                                                loadUri(uri)
+                                                showProjectFiles = false
+                                                status = "Created file: $resultingName"
+                                            }
+                                        }
+                                        "create_folder" -> status = "Created folder: $resultingName"
+                                        "rename" -> {
+                                            val opened = documents.firstOrNull { it.uri?.toString() == oldUri }
+                                            if (opened != null && uri != null) {
+                                                val newId = uri.toString()
+                                                updateDocument(opened.id) {
+                                                    it.copy(id = newId, name = resultingName, uri = uri)
+                                                }
+                                                if (selectedId == opened.id) selectedId = newId
+                                            }
+                                            status = "Renamed to: $resultingName"
+                                        }
+                                    }
+                                    if (refreshError != null) {
+                                        status += "; folder refresh failed: ${refreshError.message}"
+                                    }
+                                }.onFailure { status = "Project operation failed: ${it.message}" }
+                            }
                         }
                         projectAction = null
                         projectTarget = null
+                        projectTargetName = null
                     }) { Text("Save") }
                 },
                 dismissButton = {
@@ -1850,32 +2011,45 @@ $stderr
         if (projectAction == "delete") {
             val target = projectTarget
             AlertDialog(
-                onDismissRequest = { projectAction = null; projectTarget = null },
+                onDismissRequest = { projectAction = null; projectTarget = null; projectTargetName = null },
                 title = { Text("Delete item?") },
-                text = { Text("This permanently deletes ${target?.name ?: "the selected item"} from the selected project folder. This cannot be undone.") },
+                text = { Text("This permanently deletes ${projectTargetName ?: "the selected item"} from the selected project folder. This cannot be undone.") },
                 confirmButton = {
                     TextButton(onClick = {
                         val folder = currentFolder
                         val item = projectTarget
-                        if (folder == null || item == null || !folder.canWrite()) {
+                        if (folder == null || item == null) {
                             status = "Cannot delete this item"
                         } else {
                             val uriText = item.uri.toString()
-                            if (item.delete()) {
-                                val removed = documents.filter { it.uri?.toString() == uriText }
-                                documents.removeAll(removed.toSet())
-                                if (documents.isEmpty()) {
-                                    documents.add(EditorDocument("welcome", "welcome.kt", TextFieldValue("")))
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        if (!folder.canWrite()) error("Folder is not writable")
+                                        val itemName = item.name ?: "item"
+                                        if (!item.delete()) error("Storage provider could not delete this item")
+                                        itemName
+                                    }
                                 }
-                                if (removed.any { it.id == selectedId }) selectedId = documents.first().id
-                                refreshProjectFolder(folder)
-                                status = "Deleted: ${item.name ?: "item"}"
-                            } else {
-                                status = "Storage provider could not delete this item"
+                                result.onSuccess { itemName ->
+                                    val removed = documents.filter { it.uri?.toString() == uriText }
+                                    documents.removeAll(removed.toSet())
+                                    if (documents.isEmpty()) {
+                                        documents.add(EditorDocument("welcome", "welcome.kt", TextFieldValue("")))
+                                    }
+                                    if (removed.any { it.id == selectedId }) selectedId = documents.first().id
+                                    val refreshError = runCatchingSuspend { refreshProjectFolder(folder) }.exceptionOrNull()
+                                    status = if (refreshError == null) {
+                                        "Deleted: $itemName"
+                                    } else {
+                                        "Deleted: $itemName; folder refresh failed: ${refreshError.message}"
+                                    }
+                                }.onFailure { status = "Delete failed: ${it.message}" }
                             }
                         }
                         projectAction = null
                         projectTarget = null
+                        projectTargetName = null
                     }) { Text("Delete") }
                 },
                 dismissButton = {
