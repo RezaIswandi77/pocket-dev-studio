@@ -2215,8 +2215,8 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
     val extensionCounts = linkedMapOf<String, Int>()
     val foundNames = linkedSetOf<String>()
     val manifestFiles = mutableListOf<Pair<String, Uri>>()
-    // Keep the DocumentFile handles discovered during traversal so later source
-    // reads do not enumerate the same SAF directories again for every path.
+    // Keep discovered document URIs so later source reads do not enumerate
+    // the same SAF directories again for every path.
     val filesByPath = HashMap<String, Uri>(600)
     val supportedManifests = setOf(
         "package.json", "tsconfig.json", "build.gradle", "build.gradle.kts",
@@ -2230,7 +2230,7 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
 
     fun visit(directoryUri: Uri, prefix: String, depth: Int) {
         scanContext.ensureActive()
-        if (depth > 10 || indexed.size >= 600 || !scanBudget.enterDirectory()) {
+        if (depth > 10 || indexed.size >= 600 || scanBudget.remainingEntries() == 0 || !scanBudget.enterDirectory()) {
             truncated = true
             return
         }
