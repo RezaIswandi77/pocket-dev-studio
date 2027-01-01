@@ -33,6 +33,30 @@ class DirectoryReadResultTest {
     }
 
     @Test
+    fun failedRootEnumerationAbortsTheScan() {
+        val failure = IllegalStateException("root unavailable")
+        try {
+            entriesForProjectScan("", DirectoryReadResult.Failure(failure)) { }
+            throw AssertionError("A failed root listing must abort indexing")
+        } catch (actual: IllegalStateException) {
+            assertSame(failure, actual.cause)
+        }
+    }
+
+    @Test
+    fun failedNestedEnumerationRecordsAnIssueAndKeepsPartialScanPossible() {
+        val issues = mutableListOf<ProjectScanIssue>()
+        val entries = entriesForProjectScan(
+            "src/generated",
+            DirectoryReadResult.Failure(IllegalStateException("permission denied")),
+            issues::add
+        )
+
+        assertTrue(entries.isEmpty())
+        assertEquals(listOf(ProjectScanIssue("src/generated", "permission denied")), issues)
+    }
+
+    @Test
     fun successfulEntriesArePreserved() {
         val entries = listOf("A.kt", "B.kt")
         val result = readDirectorySafely { entries }

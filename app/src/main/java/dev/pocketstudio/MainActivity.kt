@@ -2170,16 +2170,12 @@ private suspend fun buildProjectIndex(root: DocumentFile, resolver: android.cont
             truncated = true
             return
         }
-        val listedChildren = when (val listing = readDirectorySafely { directory.listFiles().toList() }) {
-            is DirectoryReadResult.Success -> listing.entries
-            is DirectoryReadResult.Failure -> {
-                if (prefix.isEmpty()) {
-                    throw IllegalStateException("Unable to enumerate the selected project folder", listing.cause)
-                }
-                scanIssues.add(ProjectScanIssue(prefix, listing.cause.message ?: listing.cause.javaClass.simpleName))
-                truncated = true
-                return
-            }
+        val listedChildren = entriesForProjectScan(
+            directoryPath = prefix,
+            result = readDirectorySafely { directory.listFiles().toList() }
+        ) { issue ->
+            scanIssues.add(issue)
+            truncated = true
         }
         scanContext.ensureActive()
         val allowedChildren = scanBudget.takeEntries(listedChildren.size)

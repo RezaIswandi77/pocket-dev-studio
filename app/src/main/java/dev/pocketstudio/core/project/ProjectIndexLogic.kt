@@ -94,3 +94,25 @@ internal fun buildSymbolLookup(sources: List<SourceSummary>): List<SymbolEntry> 
     }.distinctBy { Triple(it.name, it.kind, it.path) }
         .sortedWith(compareBy<SymbolEntry> { it.name.lowercase() }.thenBy { it.path.lowercase() })
 }
+
+/**
+ * Converts a directory read result into entries for traversal. A failed root
+ * enumeration aborts the scan; a failed nested enumeration is recorded so the
+ * caller can retain an explicitly partial index.
+ */
+internal fun <T> entriesForProjectScan(
+    directoryPath: String,
+    result: DirectoryReadResult<T>,
+    onIssue: (ProjectScanIssue) -> Unit
+): List<T> {
+    return when (result) {
+        is DirectoryReadResult.Success -> result.entries
+        is DirectoryReadResult.Failure -> {
+            if (directoryPath.isBlank()) {
+                throw IllegalStateException("Unable to enumerate the selected project folder", result.cause)
+            }
+            onIssue(ProjectScanIssue(directoryPath, result.cause.message ?: result.cause.javaClass.simpleName))
+            emptyList()
+        }
+    }
+}
