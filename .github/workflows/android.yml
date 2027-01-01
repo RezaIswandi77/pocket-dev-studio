@@ -29,18 +29,49 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Validate Android manifest XML
+      - name: Validate Android manifest and backup policy
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
 
+          android_ns = "{http://schemas.android.com/apk/res/android}"
           manifest = ET.parse("app/src/main/AndroidManifest.xml").getroot()
           if manifest.tag != "manifest":
               raise SystemExit("AndroidManifest.xml must have a <manifest> root element")
           application = manifest.find("application")
           if application is None:
               raise SystemExit("AndroidManifest.xml is missing <application>")
-          print("Android manifest XML is valid.")
+
+          if application.get(android_ns + "fullBackupContent") != "@xml/backup_rules":
+              raise SystemExit("Manifest must reference @xml/backup_rules")
+          if application.get(android_ns + "dataExtractionRules") != "@xml/data_extraction_rules":
+              raise SystemExit("Manifest must reference @xml/data_extraction_rules")
+
+          legacy = ET.parse("app/src/main/res/xml/backup_rules.xml").getroot()
+          if legacy.tag != "full-backup-content":
+              raise SystemExit("backup_rules.xml must use <full-backup-content>")
+          if not any(
+              node.tag == "exclude"
+              and node.get("domain") == "sharedpref"
+              and node.get("path") == "."
+              for node in legacy
+          ):
+              raise SystemExit("Legacy backup rules must exclude all SharedPreferences")
+
+          modern = ET.parse("app/src/main/res/xml/data_extraction_rules.xml").getroot()
+          if modern.tag != "data-extraction-rules":
+              raise SystemExit("data_extraction_rules.xml must use <data-extraction-rules>")
+          for section_name in ("cloud-backup", "device-transfer"):
+              section = modern.find(section_name)
+              if section is None or not any(
+                  node.tag == "exclude"
+                  and node.get("domain") == "sharedpref"
+                  and node.get("path") == "."
+                  for node in section
+              ):
+                  raise SystemExit(f"{section_name} must exclude all SharedPreferences")
+
+          print("Android manifest and private-data backup exclusions are valid.")
           PY
 
       - name: Set up Android SDK
